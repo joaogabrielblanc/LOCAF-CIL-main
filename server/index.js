@@ -67,6 +67,9 @@ app.use(express.static(path.join(__dirname, '..')));
 // ROTAS DA API
 // =====================================================
 
+// Camada BD2: funções, views, procedures e triggers do PostgreSQL (DBE2)
+app.use('/api/bd2', require('./routes/bd2Routes'));
+
 // Rotas do PostgreSQL Neon (Consultas complexas, Estatísticas e CRUD direto)
 app.use('/api', require('./routes/clientRoutes'));
 
@@ -110,6 +113,38 @@ app.get('/api', (req, res) => {
     autenticacao: 'JWT Bearer Token',
 
     endpoints: {
+      bd2_funcoes: {
+        'GET /api/bd2/cacambas/disponiveis?cep=27310-000&data=2026-12-01&data_fim=2026-12-05&tipo=obra': 'fn_cacambas_disponiveis — catálogo por CEP, período livre e afiliado ativo',
+        'GET /api/bd2/cacambas/valor-estimado?id_cacamba=3&data=2026-12-01&data_fim=2026-12-08': 'fn_calcula_valor_pedido — preço cobre 5 dias, +10% por dia extra',
+        'GET /api/bd2/afiliados/:id/faturamento?inicio=2026-08-01&fim=2026-12-31': 'fn_faturamento_afiliado',
+        'GET /api/bd2/afiliados/:id/resumo-mensal?ano=2026': 'fn_resumo_mensal_afiliado'
+      },
+      bd2_views: {
+        'GET /api/bd2/pedidos?status=&id_cliente=&id_afiliado=&em_atraso=true&page=1&limit=20': 'vw_pedidos_detalhados (4 tabelas, dias de locação, atraso)',
+        'GET /api/bd2/afiliados/desempenho': 'vw_afiliados_desempenho (subconsultas por afiliado)',
+        'GET /api/bd2/faturamento-mensal?id_afiliado=': 'vw_faturamento_mensal',
+        'GET /api/bd2/clientes/sem-pedidos': 'vw_clientes_sem_pedidos (NOT EXISTS)',
+        'GET /api/bd2/cacambas/acima-media': 'vw_cacambas_acima_media_tipo (subconsulta correlacionada)',
+        'GET /api/bd2/cacambas/ranking?tipo=': 'vw_ranking_cacambas (RANK, DENSE_RANK, SUM OVER)',
+        'GET /api/bd2/cacambas/situacao?id_afiliado=': 'vw_cacambas_situacao'
+      },
+      bd2_auditoria_triggers: {
+        'GET /api/bd2/pedidos/:id/historico': 'pedidos_historico (gravado por tg_pedidos_after_insert/update)',
+        'GET /api/bd2/cacambas/:id/historico-preco': 'cacambas_preco_historico (gravado por tg_cacambas_update)'
+      },
+      bd2_subconsultas: {
+        'GET /api/bd2/clientes/acima-media': 'Clientes com gasto acima da média (CTE + subconsulta)',
+        'GET /api/bd2/afiliados/ociosos': 'Afiliados ativos sem pedido em andamento (NOT EXISTS)',
+        'GET /api/bd2/relatorios/tipo-por-cidade': 'Tipo de caçamba mais rentável por cidade (HAVING >= ALL)'
+      },
+      bd2_procedures: {
+        'POST /api/bd2/pedidos': 'sp_criar_pedido { id_cliente, id_cacamba, data, data_fim?, endereco? }',
+        'PATCH /api/bd2/pedidos/:id/status': 'sp_atualizar_status_pedido { status, observacao? }',
+        'POST /api/bd2/pedidos/:id/cancelar': 'sp_cancelar_pedido { motivo? }',
+        'POST /api/bd2/afiliados/:id/reajuste': 'sp_reajustar_precos_afiliado { percentual, tipo? } (admin)',
+        'POST /api/bd2/afiliados/:id/desativar': 'sp_desativar_afiliado (admin)',
+        'POST /api/bd2/rotinas/concluir-vencidos': 'sp_concluir_pedidos_vencidos { dias_tolerancia? } (admin)'
+      },
       consultas_complexas_postgresql: {
         'GET /api/pedidos/consulta?page=1&limit=10&status=concluido': 'Consulta complexa com 4 tabelas (pedidos, clientes, cacambas, afiliados) e paginação',
         'GET /api/pedidos/consulta/:id': 'Detalhe do pedido com 4 tabelas relacionadas',

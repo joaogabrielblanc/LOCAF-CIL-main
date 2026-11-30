@@ -64,6 +64,7 @@ function nav(btn) {
   if (id === 'cacambas')  carregarCacambas();
   if (id === 'pedidos')   carregarPedidos();
   if (id === 'banco')     carregarDb('clientes');
+  if (id === 'bd2')       BD2.abrir();
 }
 
 // ── Helper de Formatação de Data ─────────────────────
