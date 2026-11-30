@@ -11,6 +11,7 @@
 //   • Dados em memória, re-semeados a cada reinício.
 // ─────────────────────────────────────────────────────
 
+const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 
 const _data = {
@@ -48,7 +49,8 @@ const _data = {
   ]
 };
 
-const gerarId = (p) => p + Date.now() + Math.random().toString(36).slice(2, 6);
+// IDs com parte aleatória criptograficamente segura (não previsível)
+const gerarId = (p) => p + Date.now() + crypto.randomBytes(3).toString('hex');
 const semSenha = ({ senha_hash, ...r }) => r;
 
 console.log('[DB] Backend usando modelo em memoria (demonstracao DBEI)');

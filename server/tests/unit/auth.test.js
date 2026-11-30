@@ -3,9 +3,12 @@
 
 const { describe, it, assert } = require('poku');
 const jwt = require('jsonwebtoken');
-const { gerarToken, autenticar, exigirTipo, exigirProprietario } = require('../../middleware/auth');
 
-const SECRET = process.env.JWT_SECRET || 'locafacil_jwt_secret_2025';
+// Segredo só para os testes (definido antes de carregar o middleware)
+process.env.JWT_SECRET = process.env.JWT_SECRET || 'segredo-apenas-para-testes';
+const SECRET = process.env.JWT_SECRET;
+
+const { gerarToken, autenticar, exigirTipo, exigirProprietario } = require('../../middleware/auth');
 
 describe('Middleware e Utilitários de Autenticação (JWT)', () => {
 

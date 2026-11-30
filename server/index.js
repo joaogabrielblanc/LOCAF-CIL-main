@@ -9,23 +9,89 @@ require('dotenv').config();
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
+const rateLimit = require('express-rate-limit');
 const pool = require('./database/connection');
 
 const app = express();
+const EM_PRODUCAO = process.env.NODE_ENV === 'production';
+
+// Não revela que o servidor usa Express (cabeçalho X-Powered-By)
+app.disable('x-powered-by');
+
+// Atrás do proxy da Vercel: usa o IP real do cliente no limite de tentativas
+app.set('trust proxy', 1);
 
 // =====================================================
-// MIDDLEWARES GLOBAIS
+// MIDDLEWARES GLOBAIS DE SEGURANÇA
 // =====================================================
+
+// Cabeçalhos de segurança: CSP, HSTS (força HTTPS), anti-clickjacking, nosniff etc.
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", "'unsafe-inline'", 'https://cdn.jsdelivr.net'],
+      scriptSrcAttr: ["'unsafe-inline'"],
+      styleSrc: ["'self'", "'unsafe-inline'", 'https://cdnjs.cloudflare.com'],
+      fontSrc: ["'self'", 'data:', 'https://cdnjs.cloudflare.com'],
+      imgSrc: ["'self'", 'data:', 'https:'],
+      connectSrc: ["'self'", 'https://viacep.com.br', ...(EM_PRODUCAO ? [] : ['http://localhost:3001'])],
+      objectSrc: ["'none'"],
+      frameAncestors: ["'none'"],
+      upgradeInsecureRequests: EM_PRODUCAO ? [] : null
+    }
+  },
+  strictTransportSecurity: { maxAge: 31536000, includeSubDomains: true }
+}));
+
+// CORS: só os domínios autorizados (FRONTEND_URL, separados por vírgula).
+// Em desenvolvimento também aceita localhost/127.0.0.1 em qualquer porta (ex.: Live Server).
+const origensPermitidas = (process.env.FRONTEND_URL || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+function origemPermitida(origin) {
+  if (!origin) return true; // mesma origem, curl, apps
+  if (origensPermitidas.includes(origin)) return true;
+  if (!EM_PRODUCAO && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
+  return false;
+}
 
 app.use(cors({
-  origin: true,
+  origin: (origin, callback) => callback(null, origemPermitida(origin)),
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
   credentials: true
 }));
 
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Limita o tamanho do corpo das requisições
+app.use(express.json({ limit: '100kb' }));
+app.use(express.urlencoded({ extended: true, limit: '100kb' }));
+
+// Proteção contra força bruta: no máximo 10 logins errados por IP a cada 15 minutos
+const limiteLogin = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.LOGIN_RATE_LIMIT) || 10,
+  skipSuccessfulRequests: true,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: {
+    sucesso: false,
+    erro: 'Muitas tentativas de login. Tente novamente em 15 minutos.'
+  }
+});
+app.use('/api/auth/login', limiteLogin);
+
+// Limite geral da API contra abuso (300 requisições por IP a cada 15 minutos)
+app.use('/api', rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: Number(process.env.API_RATE_LIMIT) || 300,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  message: { sucesso: false, erro: 'Muitas requisições. Tente novamente mais tarde.' }
+}));
 
 
 // =====================================================
@@ -44,13 +110,12 @@ app.get('/api/teste-banco', async (req, res) => {
     });
 
   } catch (error) {
+    // O detalhe do erro fica só no log do servidor, nunca na resposta
     console.error('[ERRO BANCO COMPLETO]', error);
 
     res.status(500).json({
       sucesso: false,
-      mensagem: 'Erro ao conectar ao banco.',
-      erro: String(error),
-      detalhes: JSON.stringify(error)
+      mensagem: 'Erro ao conectar ao banco.'
     });
   }
 });
