@@ -1,4 +1,7 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
+
+// Colunas DATE voltam como texto 'AAAA-MM-DD' (sem conversao de fuso horario)
+types.setTypeParser(1082, (valor) => valor);
 const path = require('path');
 
 // Carrega .env da pasta server, da raiz do projeto ou do diretório atual

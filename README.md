@@ -30,6 +30,33 @@ Servidor **Node.js + Express** que cumpre os requisitos do DBEI:
 
 Roda localmente com `npm start` e demonstra a mesma lógica no lado do servidor.
 
+### 3. Camada BD2 — PostgreSQL Neon (DBE2)
+O script `server/database/locafacil_postgres.sql` cria no Neon as tabelas, **funções**, **views**,
+**stored procedures** e **triggers**. O backend usa esses objetos nas rotas `/api/bd2`
+(`routes/bd2Routes.js` → `controllers/BD2Controller.js` → `repositories/BD2Repository.js`):
+
+| Recurso do banco | Rota |
+|------------------|------|
+| `fn_cacambas_disponiveis` (CEP + agenda + afiliado ativo) | `GET /api/bd2/cacambas/disponiveis?cep=27310-000&data=2026-12-01&data_fim=2026-12-05` |
+| `fn_calcula_valor_pedido` | `GET /api/bd2/cacambas/valor-estimado?id_cacamba=3&data=...&data_fim=...` |
+| `fn_faturamento_afiliado` / `fn_resumo_mensal_afiliado` | `GET /api/bd2/afiliados/:id/faturamento` · `/resumo-mensal?ano=2026` |
+| `vw_pedidos_detalhados` (4 tabelas, atraso, paginação) | `GET /api/bd2/pedidos?status=&em_atraso=true&page=1` |
+| `vw_afiliados_desempenho`, `vw_faturamento_mensal` | `GET /api/bd2/afiliados/desempenho` · `/faturamento-mensal` |
+| `vw_ranking_cacambas` (funções de janela) | `GET /api/bd2/cacambas/ranking` |
+| `vw_cacambas_situacao`, `vw_cacambas_acima_media_tipo`, `vw_clientes_sem_pedidos` | `GET /api/bd2/cacambas/situacao` · `/cacambas/acima-media` · `/clientes/sem-pedidos` |
+| Subconsultas no backend (CTE, `NOT EXISTS`, `HAVING >= ALL`) | `GET /api/bd2/clientes/acima-media` · `/afiliados/ociosos` · `/relatorios/tipo-por-cidade` |
+| `sp_criar_pedido` | `POST /api/bd2/pedidos` `{ id_cliente, id_cacamba, data, data_fim }` |
+| `sp_atualizar_status_pedido` / `sp_cancelar_pedido` | `PATCH /api/bd2/pedidos/:id/status` · `POST /api/bd2/pedidos/:id/cancelar` |
+| `sp_reajustar_precos_afiliado`, `sp_desativar_afiliado`, `sp_concluir_pedidos_vencidos` (token admin) | `POST /api/bd2/afiliados/:id/reajuste` · `/afiliados/:id/desativar` · `/rotinas/concluir-vencidos` |
+| Triggers de auditoria | `GET /api/bd2/pedidos/:id/historico` · `/cacambas/:id/historico-preco` |
+
+Quando uma procedure ou trigger barra a operação (`RAISE EXCEPTION`), a API devolve a mensagem do
+banco e o código (`50005` conflito de agenda, `50013` transição inválida…) com HTTP 400/404/409.
+As mensagens `RAISE NOTICE` voltam no campo `avisos`.
+
+Para aplicar o schema num banco Neon vazio: `node database/aplicar-schema.js`
+(`--status` lista os objetos existentes).
+
 ---
 
 ## Estrutura de Pastas

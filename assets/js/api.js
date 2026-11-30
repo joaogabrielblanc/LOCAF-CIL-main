@@ -134,6 +134,54 @@ const ApiService = {
     return res.data;
   },
 
+  // ── CAMADA BD2: funções, views, procedures e triggers (/api/bd2) ──
+  // Todas devolvem { ok, status, data } para a tela poder mostrar a
+  // mensagem que o banco devolve quando uma procedure/trigger barra algo.
+
+  _qs(params = {}) {
+    const q = Object.entries(params)
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+      .join('&');
+    return q ? `?${q}` : '';
+  },
+
+  bd2Get(caminho, params) {
+    return this.request(`/bd2${caminho}${this._qs(params)}`);
+  },
+
+  bd2Post(caminho, corpo = {}, metodo = 'POST') {
+    return this.request(`/bd2${caminho}`, { method: metodo, body: JSON.stringify(corpo) });
+  },
+
+  // Funções
+  bd2CacambasDisponiveis: (f)          => ApiService.bd2Get('/cacambas/disponiveis', f),
+  bd2ValorEstimado: (f)                => ApiService.bd2Get('/cacambas/valor-estimado', f),
+  bd2FaturamentoAfiliado: (id, f)      => ApiService.bd2Get(`/afiliados/${id}/faturamento`, f),
+  bd2ResumoMensal: (id, ano)           => ApiService.bd2Get(`/afiliados/${id}/resumo-mensal`, { ano }),
+  // Views
+  bd2Pedidos: (f)                      => ApiService.bd2Get('/pedidos', f),
+  bd2Desempenho: ()                    => ApiService.bd2Get('/afiliados/desempenho'),
+  bd2FaturamentoMensal: (idAfiliado)   => ApiService.bd2Get('/faturamento-mensal', { id_afiliado: idAfiliado }),
+  bd2ClientesSemPedidos: ()            => ApiService.bd2Get('/clientes/sem-pedidos'),
+  bd2CacambasAcimaMedia: ()            => ApiService.bd2Get('/cacambas/acima-media'),
+  bd2Ranking: (tipo)                   => ApiService.bd2Get('/cacambas/ranking', { tipo }),
+  bd2Situacao: (idAfiliado)            => ApiService.bd2Get('/cacambas/situacao', { id_afiliado: idAfiliado }),
+  // Auditoria dos triggers
+  bd2HistoricoPedido: (id)             => ApiService.bd2Get(`/pedidos/${id}/historico`),
+  bd2HistoricoPreco: (id)              => ApiService.bd2Get(`/cacambas/${id}/historico-preco`),
+  // Subconsultas
+  bd2ClientesAcimaMedia: ()            => ApiService.bd2Get('/clientes/acima-media'),
+  bd2AfiliadosOciosos: ()              => ApiService.bd2Get('/afiliados/ociosos'),
+  bd2TipoPorCidade: ()                 => ApiService.bd2Get('/relatorios/tipo-por-cidade'),
+  // Procedures
+  bd2CriarPedido: (dados)              => ApiService.bd2Post('/pedidos', dados),
+  bd2AtualizarStatus: (id, status, obs) => ApiService.bd2Post(`/pedidos/${id}/status`, { status, observacao: obs }, 'PATCH'),
+  bd2CancelarPedido: (id, motivo)      => ApiService.bd2Post(`/pedidos/${id}/cancelar`, { motivo }),
+  bd2ReajustarPrecos: (id, percentual, tipo) => ApiService.bd2Post(`/afiliados/${id}/reajuste`, { percentual, tipo }),
+  bd2DesativarAfiliado: (id)           => ApiService.bd2Post(`/afiliados/${id}/desativar`),
+  bd2ConcluirVencidos: (dias)          => ApiService.bd2Post('/rotinas/concluir-vencidos', { dias_tolerancia: dias }),
+
   // ── AUTENTICAÇÃO E CONTROLE ──────────────────────────────
   async loginAdmin(email, senha) {
     const res = await this.request('/auth/login/admin', {

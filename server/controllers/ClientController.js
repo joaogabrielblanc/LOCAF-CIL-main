@@ -249,6 +249,14 @@ class ClientController {
                 pedido: pedidoFormatado
             });
         } catch (error) {
+            // Regra barrada por trigger/procedure (RAISE EXCEPTION): devolve a mensagem do banco
+            if (error.code === 'P0001') {
+                return res.status(String(error.detail).includes('50005') ? 409 : 400).json({
+                    sucesso: false,
+                    erro: error.message,
+                    codigo: parseInt(String(error.detail || '').replace(/\D/g, ''), 10) || null
+                });
+            }
             console.error('[ERRO CRIAR PEDIDO]', error);
             res.status(500).json({
                 sucesso: false,

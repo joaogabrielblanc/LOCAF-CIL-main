@@ -420,3 +420,28 @@ tr:hover td { background:#f9fffb; }
 .pag-limite select:focus {
   border-color: var(--g);
 }
+
+/* ── Relatórios BD2 ─────────────────────────────────── */
+.badge.cancelado { background:#f8d7da; color:#721c24; }
+.bd2-aba { display:none; } .bd2-aba.active { display:block; }
+.sql-tag { font-family:'Fira Code','Courier New',monospace; font-size:11px; color:var(--g); background:var(--gl); border:1px solid var(--gml); padding:4px 10px; border-radius:8px; }
+.bd2-form { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; margin-bottom:12px; }
+.bd2-form label { display:flex; flex-direction:column; gap:5px; font-size:11px; font-weight:700; color:#555; text-transform:uppercase; letter-spacing:.4px; }
+.bd2-form input, .bd2-form select { padding:9px 12px; border:2px solid var(--brd); border-radius:9px; font-size:13px; outline:none; background:#fff; min-width:150px; text-transform:none; letter-spacing:0; font-weight:400; color:var(--texto); }
+.bd2-form input:focus, .bd2-form select:focus { border-color:var(--gm); }
+.bd2-form .btn-export { padding:10px 18px; }
+.bd2-nota { font-size:12px; color:var(--cinza); margin-bottom:12px; }
+.bd2-nota code { background:#f4f4f4; padding:1px 6px; border-radius:5px; font-size:11px; }
+.bd2-vazio { padding:24px; text-align:center; color:#999; font-size:13px; }
+.bd2-msg { padding:12px 16px; border-radius:10px; font-size:13px; margin:6px 0; line-height:1.5; }
+.bd2-msg.ok   { background:var(--gml); color:#155724; }
+.bd2-msg.erro { background:#fdecea; color:#a93226; }
+.bd2-cod { display:inline-block; margin-left:6px; font-family:'Fira Code','Courier New',monospace; font-size:11px; background:rgba(0,0,0,.07); padding:1px 8px; border-radius:6px; }
+.bd2-aviso { font-family:'Fira Code','Courier New',monospace; font-size:12px; color:#0369a1; background:#e0f2fe; padding:8px 12px; border-radius:8px; margin-top:6px; }
+.bd2-sub { font-size:11px; color:#999; margin-top:2px; }
+.bd2-valor { color:var(--g); }
+.bd2-check { display:inline-flex; align-items:center; gap:6px; font-size:13px; color:#555; cursor:pointer; }
+@media (max-width: 900px) { .bd2-form label { flex:1 1 140px; } .bd2-form input, .bd2-form select { min-width:0; width:100%; } }
+/* tabelas largas rolam dentro do quadro em vez de alargar a página */
+.dash-body .main { min-width:0; }
+#page-bd2 .grid-2 > * { min-width:0; }
