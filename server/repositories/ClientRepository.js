@@ -1,5 +1,49 @@
 const pool = require('../database/connection');
 
+
+// Partes de SELECT reaproveitadas pela listagem e pela busca por id.
+// Manter em um lugar so evita que as duas versoes saiam de sincronia
+// quando uma coluna nova entra, que foi o que ja aconteceu com ativo
+// e criado_em ficando de fora da listagem.
+const SELECT_CLIENTE = `
+    SELECT
+        c.id_cliente,
+        c.nome,
+        c.email,
+        c.telefone,
+        c.cep,
+        c.endereco,
+        c.ativo,
+        c.criado_em,
+        COUNT(p.id_pedido) AS total_pedidos
+    FROM clientes c
+    LEFT JOIN pedidos p ON c.id_cliente = p.id_cliente`;
+
+const GROUP_CLIENTE = `
+    GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco,
+             c.ativo, c.criado_em`;
+
+const SELECT_AFILIADO = `
+    SELECT
+        a.id_afiliado,
+        a.empresa,
+        a.cnpj,
+        a.email,
+        a.telefone,
+        a.cidade,
+        a.estado,
+        a.ativo,
+        a.criado_em,
+        COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
+        COUNT(DISTINCT p.id_pedido) AS total_pedidos
+    FROM afiliados a
+    LEFT JOIN cacambas ca ON a.id_afiliado = ca.id_afiliado
+    LEFT JOIN pedidos p ON a.id_afiliado = p.id_afiliado`;
+
+const GROUP_AFILIADO = `
+    GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.email, a.telefone,
+             a.cidade, a.estado, a.ativo, a.criado_em`;
+
 class ClientRepository {
 
     static async buscarPedidos(page, limit, status = null, ordem = 'asc') {
@@ -42,24 +86,7 @@ class ClientRepository {
     }
 
     static async buscarClientes() {
-        const sql = `
-            SELECT 
-                c.id_cliente,
-                c.nome,
-                c.email,
-                c.telefone,
-                c.cep,
-                c.endereco,
-                c.ativo,
-                c.criado_em,
-                COUNT(p.id_pedido) AS total_pedidos
-            FROM clientes c
-            LEFT JOIN pedidos p
-                ON c.id_cliente = p.id_cliente
-            GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco,
-                     c.ativo, c.criado_em
-            ORDER BY c.id_cliente;
-        `;
+        const sql = `${SELECT_CLIENTE} ${GROUP_CLIENTE} ORDER BY c.id_cliente;`;
         const resultado = await pool.query(sql);
         return resultado.rows;
     }
@@ -89,28 +116,7 @@ class ClientRepository {
     }
 
     static async buscarAfiliados() {
-        const sql = `
-            SELECT 
-                a.id_afiliado,
-                a.empresa,
-                a.cnpj,
-                a.email,
-                a.telefone,
-                a.cidade,
-                a.estado,
-                a.ativo,
-                a.criado_em,
-                COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
-                COUNT(DISTINCT p.id_pedido) AS total_pedidos
-            FROM afiliados a
-            LEFT JOIN cacambas ca
-                ON a.id_afiliado = ca.id_afiliado
-            LEFT JOIN pedidos p
-                ON a.id_afiliado = p.id_afiliado
-            GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.email, a.telefone,
-                     a.cidade, a.estado, a.ativo, a.criado_em
-            ORDER BY a.id_afiliado;
-        `;
+        const sql = `${SELECT_AFILIADO} ${GROUP_AFILIADO} ORDER BY a.id_afiliado;`;
         const resultado = await pool.query(sql);
         return resultado.rows;
     }
@@ -164,22 +170,7 @@ class ClientRepository {
     }
 
     static async buscarClientePorId(id) {
-        const sql = `
-            SELECT 
-                c.id_cliente,
-                c.nome,
-                c.email,
-                c.telefone,
-                c.cep,
-                c.endereco,
-                c.ativo,
-                c.criado_em,
-                COUNT(p.id_pedido) AS total_pedidos
-            FROM clientes c
-            LEFT JOIN pedidos p ON c.id_cliente = p.id_cliente
-            WHERE c.id_cliente = $1
-            GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco, c.ativo, c.criado_em;
-        `;
+        const sql = `${SELECT_CLIENTE} WHERE c.id_cliente = $1 ${GROUP_CLIENTE};`;
         const resultado = await pool.query(sql, [id]);
         return resultado.rows[0] || null;
     }
@@ -210,25 +201,7 @@ class ClientRepository {
     }
 
     static async buscarAfiliadoPorId(id) {
-        const sql = `
-            SELECT 
-                a.id_afiliado,
-                a.empresa,
-                a.cnpj,
-                a.email,
-                a.telefone,
-                a.cidade,
-                a.estado,
-                a.ativo,
-                a.criado_em,
-                COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
-                COUNT(DISTINCT p.id_pedido) AS total_pedidos
-            FROM afiliados a
-            LEFT JOIN cacambas ca ON a.id_afiliado = ca.id_afiliado
-            LEFT JOIN pedidos p ON a.id_afiliado = p.id_afiliado
-            WHERE a.id_afiliado = $1
-            GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.email, a.telefone, a.cidade, a.estado, a.ativo, a.criado_em;
-        `;
+        const sql = `${SELECT_AFILIADO} WHERE a.id_afiliado = $1 ${GROUP_AFILIADO};`;
         const resultado = await pool.query(sql, [id]);
         return resultado.rows[0] || null;
     }

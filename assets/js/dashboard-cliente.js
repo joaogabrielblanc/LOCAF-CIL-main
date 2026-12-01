@@ -32,23 +32,9 @@ const STATUS_LABEL = {
 const Dados = {
   fonte: 'API Azure SQL',
 
-  // Os metodos bd2* do ApiService devolvem o envelope { ok, status, data }
-  // enquanto os demais devolvem o corpo direto. Isso normaliza os dois.
-  _corpo(r) {
-    if (r && typeof r === 'object' && 'ok' in r && 'data' in r) return r.data || {};
-    return r || {};
-  },
-
-  // Datas do banco vem como DATE em UTC. Formatar pelo fuso local
-  // jogaria o dia para tras (01/08 virava 31/07), por isso usa UTC.
-  _dataBR(valor) {
-    if (!valor) return '—';
-    const d = new Date(valor);
-    if (Number.isNaN(d.getTime())) return String(valor);
-    const dia = String(d.getUTCDate()).padStart(2, '0');
-    const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
-    return `${dia}/${mes}/${d.getUTCFullYear()}`;
-  },
+  // Helpers compartilhados ficam em dados-comum.js
+  _corpo:   (r) => DadosComum.corpo(r),
+  _dataBR:  (v) => DadosComum.dataBR(v),
 
   _pedidoDaApi(p) {
     return {
