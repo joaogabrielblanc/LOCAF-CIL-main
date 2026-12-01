@@ -645,4 +645,8 @@ async function lookupCep() {
 }
 
 // ── INIT ───────────────────────────────────────────────
-void renderOverview();
+// Mesma correcao do painel do cliente: a sessao precisa do id do banco.
+void (async function iniciar() {
+  await DadosComum.garantirIdDoBanco(sess);
+  await renderOverview();
+})();

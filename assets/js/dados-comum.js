@@ -38,5 +38,32 @@ const DadosComum = {
   // bit do SQL Server chega como true/false ou 1/0
   ativo(valor) {
     return !(valor === false || valor === 0);
+  },
+
+  // Garante que a sessao carregue o id do banco, e nao um id do localStorage.
+  // Quem se cadastrou pelo site ficava com um id local (tipo "c7"), e ai o
+  // banco recusava o pedido. Aqui o id verdadeiro vem de /api/auth/me, que
+  // le pelo token, e a sessao e corrigida de uma vez.
+  async garantirIdDoBanco(sess) {
+    if (!sess) return null;
+    if (/^\d+$/.test(String(sess.id))) return sess.id;
+    if (!window.ApiService) return sess.id;
+
+    try {
+      const r = await ApiService.meuUsuario();
+      const id = r && r.sucesso && r.usuario ? r.usuario.id : null;
+      if (id && /^\d+$/.test(String(id))) {
+        sess.id = String(id);
+        const guardada = JSON.parse(localStorage.getItem('lf_session') || 'null');
+        if (guardada) {
+          guardada.id = String(id);
+          localStorage.setItem('lf_session', JSON.stringify(guardada));
+        }
+        return sess.id;
+      }
+    } catch (e) {
+      console.warn('[sessao] nao foi possivel recuperar o id do banco:', e);
+    }
+    return sess.id;
   }
 };

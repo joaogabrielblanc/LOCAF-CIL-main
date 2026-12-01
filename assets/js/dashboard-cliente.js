@@ -439,7 +439,10 @@ async function confirmarPedido() {
   if (btnConf) { btnConf.disabled = false; btnConf.innerHTML = '<i class="fas fa-check"></i> Confirmar Pedido'; }
 
   if (!gravouNoBanco) {
-    alert('Nao foi possivel gravar o pedido no banco.' + (erroBanco ? '\n\n' + erroBanco : ''));
+    const detalhe = /^\d+$/.test(String(sess.id))
+      ? (erroBanco ? '\n\n' + erroBanco : '')
+      : '\n\nSua sessao esta desatualizada. Saia e entre de novo.';
+    alert('Nao foi possivel gravar o pedido no banco.' + detalhe);
     return;
   }
 
@@ -461,4 +464,9 @@ document.getElementById('cepBusca').addEventListener('keydown', e => e.key === '
 document.getElementById('cepVisao').addEventListener('keydown', e => e.key === 'Enter' && buscarDaVisao());
 
 // ── INIT ──────────────────────────────────────────────
-void renderVisao();
+// Corrige a sessao antes de qualquer consulta: quem se cadastrou pelo site
+// ficava com um id do localStorage, e o banco recusa esse id.
+void (async function iniciar() {
+  await DadosComum.garantirIdDoBanco(sess);
+  await renderVisao();
+})();

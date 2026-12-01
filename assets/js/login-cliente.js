@@ -113,6 +113,10 @@ async function cadastrar() {
         localStorage.setItem('lf_token', apiCad.token);
         await DBReady;
         await DB.cadastrarCliente({ nome, email, senha, telefone: tel, cep });
+        // A sessao precisa carregar o id do BANCO. DB.cadastrarCliente cria uma
+        // sessao com id local (tipo "c7"), e com ele o banco recusa os pedidos.
+        const u = apiCad.usuario;
+        if (u && u.id) DB._criarSessao('cliente', u.id, u.nome || nome, u.email || email);
         location.href = 'dashboard.html';
         return;
       }

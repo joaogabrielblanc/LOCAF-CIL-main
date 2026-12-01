@@ -33,7 +33,13 @@ router.post('/cadastro/cliente', regras.cadastroCliente, checarErros, async (req
 
   // 2. Salvar no mock em memória para compatibilidade
   let usuario = Clientes.create({ nome, email, senha, telefone, cep, endereco });
-  const idFinal = usuario ? usuario.id : (clienteBanco?.id_cliente ? String(clienteBanco.id_cliente) : 'c1');
+
+  // O id do BANCO tem prioridade. O id do mock (tipo "c7") nao serve para
+  // nada no Azure SQL, e era ele que ia parar no token e na sessao, fazendo
+  // o banco recusar qualquer pedido de quem se cadastrou pelo site.
+  const idFinal = clienteBanco?.id_cliente
+    ? String(clienteBanco.id_cliente)
+    : (usuario ? usuario.id : 'c1');
   const token = gerarToken({ id: idFinal, tipo: 'cliente', email, nome });
 
   res.status(201).json({
@@ -74,7 +80,11 @@ router.post('/cadastro/afiliado', regras.cadastroAfiliado, checarErros, async (r
 
   // 2. Salvar no mock em memória para compatibilidade
   let usuario = Afiliados.create({ empresa, cnpj, email, senha, telefone, cidade, estado });
-  const idFinal = usuario ? usuario.id : (afiliadoBanco?.id_afiliado ? String(afiliadoBanco.id_afiliado) : 'a1');
+
+  // Mesma regra do cliente: o id do banco vem primeiro.
+  const idFinal = afiliadoBanco?.id_afiliado
+    ? String(afiliadoBanco.id_afiliado)
+    : (usuario ? usuario.id : 'a1');
   const token = gerarToken({ id: idFinal, tipo: 'afiliado', email, nome: empresa });
 
   res.status(201).json({
@@ -192,25 +202,34 @@ router.post('/login/afiliado', regras.login, checarErros, async (req, res) => {
 // Retorna dados do usuário logado (token obrigatório)
 // ─────────────────────────────────────────────────────
 router.get('/me', autenticar, async (req, res) => {
-  const { id, tipo } = req.usuario;
+  const { id, tipo, email } = req.usuario;
 
   // 1. Consulta no Azure SQL (fonte de verdade)
-  const consultas = {
-    cliente:  'SELECT id_cliente AS id, nome, email, telefone, cep, endereco, ativo, criado_em FROM clientes WHERE id_cliente = $1',
-    afiliado: 'SELECT id_afiliado AS id, empresa, empresa AS nome, cnpj, email, telefone, cidade, estado, ativo, criado_em FROM afiliados WHERE id_afiliado = $1',
-    admin:    'SELECT id_admin AS id, nome, email, criado_em FROM admins WHERE id_admin = $1'
+  const colunas = {
+    cliente:  { tabela: 'clientes',  chave: 'id_cliente',  campos: 'id_cliente AS id, nome, email, telefone, cep, endereco, ativo, criado_em' },
+    afiliado: { tabela: 'afiliados', chave: 'id_afiliado', campos: 'id_afiliado AS id, empresa, empresa AS nome, cnpj, email, telefone, cidade, estado, ativo, criado_em' },
+    admin:    { tabela: 'admins',    chave: 'id_admin',    campos: 'id_admin AS id, nome, email, criado_em' }
   };
-  const sqlConsulta = consultas[tipo];
+  const cfg = colunas[tipo];
 
-  if (sqlConsulta && /^\d+$/.test(String(id))) {
-    try {
-      const pool = require('../database/connection');
-      const r = await pool.query(sqlConsulta, [id]);
-      if (r.rows.length > 0) {
-        return res.json({ sucesso: true, usuario: { ...r.rows[0], id: String(r.rows[0].id), tipo }, fonte: 'Azure SQL' });
+  if (cfg) {
+    // Tokens antigos podem trazer um id do mock em memoria (tipo "c7"), que nao
+    // existe no banco. Nesse caso a busca cai para o e-mail, que o token tambem
+    // carrega, e a resposta devolve o id verdadeiro para a sessao se corrigir.
+    const porId = /^\d+$/.test(String(id));
+    const condicao = porId ? `${cfg.chave} = $1` : 'email = $1';
+    const valor = porId ? id : email;
+
+    if (valor) {
+      try {
+        const pool = require('../database/connection');
+        const r = await pool.query(`SELECT ${cfg.campos} FROM ${cfg.tabela} WHERE ${condicao}`, [valor]);
+        if (r.rows.length > 0) {
+          return res.json({ sucesso: true, usuario: { ...r.rows[0], id: String(r.rows[0].id), tipo }, fonte: 'Azure SQL' });
+        }
+      } catch (errDb) {
+        console.warn('[AUTH ME] Erro ao consultar o banco:', errDb.message);
       }
-    } catch (errDb) {
-      console.warn('[AUTH ME] Erro ao consultar o banco:', errDb.message);
     }
   }
 

@@ -224,6 +224,12 @@ const ApiService = {
   },
 
   // ── INSERÇÃO NO BANCO DE DADOS NEON (POSTGRESQL) ─────────
+  // Usuario logado, lido do banco pelo token
+  async meuUsuario() {
+    const res = await this.request('/auth/me');
+    return res.data;
+  },
+
   // ── Admin: exclusao e desativacao de pessoas no banco ────
   async atualizarClienteAdmin(id, dados) {
     const res = await this.request(`/admin/clientes/${id}`, { method: 'PUT', body: JSON.stringify(dados) });

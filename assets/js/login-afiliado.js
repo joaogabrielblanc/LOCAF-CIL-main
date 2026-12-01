@@ -118,6 +118,9 @@ async function cadastrar() {
         localStorage.setItem('lf_token', apiCad.token);
         await DBReady;
         await DB.cadastrarAfiliado({ empresa, cnpj, email, senha, telefone: tel, cidade, estado });
+        // Mesma correcao do cliente: a sessao tem que guardar o id do banco.
+        const u = apiCad.usuario;
+        if (u && u.id) DB._criarSessao('afiliado', u.id, u.empresa || u.nome || empresa, u.email || email);
         location.href = 'dashboard.html';
         return;
       }
