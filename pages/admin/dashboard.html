@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Painel Admin — LocaFácil</title>
-  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+  <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet" integrity="sha512-9usAa10IRO0HhonpyAIVpjrylPvoDwiPUiKdWk5t3PyolY1cOd4DSE0Ga+ri4AuTroPR5aQvXU9xC6qOPnzFeg==" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="admin.css">
 </head>
 <body class="dash-body">
@@ -22,6 +22,7 @@
     <button class="nav-item"        data-page="afiliados" onclick="nav(this)"><i class="fas fa-building"></i><span>Empresas</span></button>
     <button class="nav-item"        data-page="cacambas"  onclick="nav(this)"><i class="fas fa-dumpster"></i><span>Caçambas</span></button>
     <button class="nav-item"        data-page="pedidos"   onclick="nav(this)"><i class="fas fa-clipboard-list"></i><span>Pedidos</span></button>
+    <button class="nav-item"        data-page="bd2"       onclick="nav(this)"><i class="fas fa-flask"></i><span>Relatórios BD2</span></button>
     <button class="nav-item"        data-page="banco"     onclick="nav(this)"><i class="fas fa-database"></i><span>Banco de Dados</span></button>
     <button class="nav-item"        onclick="location.href='../../index.html'"><i class="fas fa-home"></i><span>Ver Site</span></button>
   </nav>
@@ -159,6 +160,161 @@
     </div>
   </section>
 
+  <!-- ── RELATÓRIOS BD2 (funções, views, procedures e triggers do PostgreSQL) ── -->
+  <section class="page" id="page-bd2">
+    <div class="page-hd">
+      <h1>Relatórios BD2</h1>
+      <p>Consultas e operações feitas pelo próprio PostgreSQL (Neon): funções, views, stored procedures, triggers e subconsultas. Cada quadro mostra qual objeto do banco foi usado.</p>
+    </div>
+    <div class="db-tabs">
+      <button class="db-tab active" data-bd2tab="catalogo"     onclick="BD2.aba(this)">Catálogo por CEP</button>
+      <button class="db-tab"        data-bd2tab="pedidos"      onclick="BD2.aba(this)">Pedidos e Procedures</button>
+      <button class="db-tab"        data-bd2tab="empresas"     onclick="BD2.aba(this)">Empresas</button>
+      <button class="db-tab"        data-bd2tab="cacambas"     onclick="BD2.aba(this)">Caçambas</button>
+      <button class="db-tab"        data-bd2tab="subconsultas" onclick="BD2.aba(this)">Subconsultas</button>
+    </div>
+
+    <!-- Catálogo -->
+    <div class="bd2-aba active" id="bd2-catalogo">
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-search-location"></i> Caçambas disponíveis</h3>
+          <span class="sql-tag">fn_cacambas_disponiveis · fn_afiliado_atende_cep · fn_cacamba_ocupada · fn_calcula_valor_pedido</span>
+        </div>
+        <form class="bd2-form" onsubmit="BD2.buscarCatalogo(event)">
+          <label>CEP<input id="catCep" value="27310-000" required></label>
+          <label>Início<input type="date" id="catData" required></label>
+          <label>Fim<input type="date" id="catDataFim"></label>
+          <label>Tipo
+            <select id="catTipo">
+              <option value="">Todos</option>
+              <option value="obra">Obra</option>
+              <option value="moveis">Móveis</option>
+              <option value="organico">Orgânico</option>
+            </select>
+          </label>
+          <button class="btn-export" type="submit"><i class="fas fa-search"></i> Buscar</button>
+        </form>
+        <p class="bd2-nota">O preço cobre até 5 dias; cada dia extra soma 10%. Só aparecem caçambas em operação, de empresas ativas, que atendem o CEP e estão livres no período.</p>
+        <div id="bd2Catalogo"></div>
+      </div>
+    </div>
+
+    <!-- Pedidos -->
+    <div class="bd2-aba" id="bd2-pedidos">
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-plus-circle"></i> Novo pedido</h3>
+          <span class="sql-tag">CALL sp_criar_pedido · trigger tg_pedidos_before_insert</span>
+        </div>
+        <form class="bd2-form" onsubmit="BD2.criarPedido(event)">
+          <label>Cliente<select id="npCliente" required></select></label>
+          <label>Caçamba<select id="npCacamba" required></select></label>
+          <label>Início<input type="date" id="npData" required></label>
+          <label>Fim<input type="date" id="npDataFim"></label>
+          <button class="btn-export" type="submit"><i class="fas fa-save"></i> Criar pedido</button>
+        </form>
+        <div id="bd2NovoMsg"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-clipboard-list"></i> Pedidos detalhados</h3>
+          <span class="sql-tag">vw_pedidos_detalhados · sp_atualizar_status_pedido · sp_cancelar_pedido</span>
+        </div>
+        <div class="toolbar">
+          <select class="sel-filtro" id="bd2FiltroStatus" onchange="BD2.carregarPedidos()">
+            <option value="">Todos os status</option>
+            <option value="pendente">Pendente</option>
+            <option value="a-caminho">A caminho</option>
+            <option value="entregue">Entregue</option>
+            <option value="concluido">Concluído</option>
+            <option value="cancelado">Cancelado</option>
+          </select>
+          <label class="bd2-check"><input type="checkbox" id="bd2FiltroAtraso" onchange="BD2.carregarPedidos()"> Só em atraso</label>
+          <button class="btn-ed" onclick="BD2.concluirVencidos()" title="CALL sp_concluir_pedidos_vencidos"><i class="fas fa-calendar-check"></i> Concluir entregues vencidos</button>
+        </div>
+        <div id="bd2Pedidos"></div>
+      </div>
+    </div>
+
+    <!-- Empresas -->
+    <div class="bd2-aba" id="bd2-empresas">
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-chart-line"></i> Desempenho das empresas</h3>
+          <span class="sql-tag">vw_afiliados_desempenho · fn_faturamento_afiliado · sp_reajustar_precos_afiliado · sp_desativar_afiliado</span>
+        </div>
+        <div id="bd2Desempenho"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-calendar-alt"></i> Faturamento mês a mês</h3>
+          <span class="sql-tag">vw_faturamento_mensal</span>
+        </div>
+        <div id="bd2FatMensal"></div>
+      </div>
+    </div>
+
+    <!-- Caçambas -->
+    <div class="bd2-aba" id="bd2-cacambas">
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-trophy"></i> Ranking das caçambas</h3>
+          <span class="sql-tag">vw_ranking_cacambas · RANK() / DENSE_RANK() / SUM() OVER</span>
+        </div>
+        <div id="bd2Ranking"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-truck-loading"></i> Situação de cada caçamba</h3>
+          <span class="sql-tag">vw_cacambas_situacao · trigger tg_cacambas_update</span>
+        </div>
+        <div id="bd2Situacao"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-hd">
+          <h3><i class="fas fa-arrow-up"></i> Preço acima da média do tipo</h3>
+          <span class="sql-tag">vw_cacambas_acima_media_tipo · subconsulta correlacionada</span>
+        </div>
+        <div id="bd2AcimaMedia"></div>
+      </div>
+    </div>
+
+    <!-- Subconsultas -->
+    <div class="bd2-aba" id="bd2-subconsultas">
+      <div class="grid-2">
+        <div class="panel">
+          <div class="panel-hd">
+            <h3><i class="fas fa-star"></i> Clientes que gastam acima da média</h3>
+            <span class="sql-tag">CTE + subconsulta no WHERE</span>
+          </div>
+          <div id="bd2CliAcima"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-hd">
+            <h3><i class="fas fa-user-clock"></i> Clientes que nunca alugaram</h3>
+            <span class="sql-tag">vw_clientes_sem_pedidos · NOT EXISTS</span>
+          </div>
+          <div id="bd2CliSem"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-hd">
+            <h3><i class="fas fa-bed"></i> Empresas sem pedido em andamento</h3>
+            <span class="sql-tag">NOT EXISTS + subconsultas escalares</span>
+          </div>
+          <div id="bd2Ociosos"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-hd">
+            <h3><i class="fas fa-city"></i> Tipo mais rentável por cidade</h3>
+            <span class="sql-tag">HAVING SUM(...) &gt;= ALL (subconsulta)</span>
+          </div>
+          <div id="bd2TipoCidade"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ── BANCO DE DADOS ── -->
   <section class="page" id="page-banco">
     <div class="page-hd">
@@ -215,11 +371,21 @@
 
 
 
+<!-- ── Modal BD2 (histórico gravado pelos triggers) ── -->
+<div class="modal-ov" id="modalBd2" onclick="if(event.target===this)BD2.fecharModal()">
+  <div class="modal-box" style="max-width:760px;">
+    <button class="modal-close" onclick="BD2.fecharModal()"><i class="fas fa-times"></i></button>
+    <h3 id="bd2ModalTitulo">Histórico</h3>
+    <div id="bd2ModalCorpo"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script src="../../lib/db.js"></script>
 <script src="../../assets/js/api.js"></script>
 <script src="admin-api.js"></script>
 <script src="admin-dashboard.js"></script>
+<script src="admin-bd2.js"></script>
 </body>
 </html>

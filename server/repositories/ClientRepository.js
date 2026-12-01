@@ -432,9 +432,11 @@ class ClientRepository {
             idAfiliado = afRow.id_afiliado;
         }
 
-        const dataInicio = dados.data ? new Date(dados.data) : new Date();
-        const dataFim = dados.dataFim ? new Date(dados.dataFim) : null;
-        const valor = parseFloat(dados.valor || 250);
+        // datas vao como texto 'AAAA-MM-DD' para nao deslocar o dia pelo fuso horario
+        const dataInicio = dados.data || new Date().toLocaleDateString('sv-SE');
+        const dataFim = dados.dataFim || dados.data_fim || null;
+        // valor 0 => o trigger tg_pedidos_before_insert calcula com fn_calcula_valor_pedido
+        const valor = parseFloat(dados.valor || 0);
         const status = dados.status || 'pendente';
         const endereco = dados.endereco || 'Endereço não informado';
 

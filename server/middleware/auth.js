@@ -1,14 +1,28 @@
 // server/middleware/auth.js
 // Middleware de autenticação e autorização via JWT
 
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 
-const SECRET = process.env.JWT_SECRET || 'locafacil_jwt_secret_2025';
+// O segredo vem SÓ da variável de ambiente. Sem ele, em produção o servidor
+// não sobe; em desenvolvimento usa um segredo aleatório (tokens valem até reiniciar).
+function obterSegredo() {
+  if (process.env.JWT_SECRET) return process.env.JWT_SECRET;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET não configurado. Defina a variável de ambiente antes de iniciar.');
+  }
+  console.warn('[AUTH] JWT_SECRET não definido: usando segredo aleatório temporário (apenas desenvolvimento).');
+  return crypto.randomBytes(48).toString('hex');
+}
+
+const SECRET = obterSegredo();
+const ALGORITMO = 'HS256';
 
 // ── Gerar token ───────────────────────────────────────
 function gerarToken(payload) {
   return jwt.sign(payload, SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d'
+    algorithm: ALGORITMO,
+    expiresIn: process.env.JWT_EXPIRES_IN || '1d'
   });
 }
 
@@ -25,7 +39,7 @@ function autenticar(req, res, next) {
   }
 
   try {
-    const decoded = jwt.verify(token, SECRET);
+    const decoded = jwt.verify(token, SECRET, { algorithms: [ALGORITMO] });
     req.usuario = decoded; // { id, tipo, email, nome/empresa }
     next();
   } catch (err) {

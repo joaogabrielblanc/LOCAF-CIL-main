@@ -67,7 +67,7 @@ function renderOverview() {
     <div class="stat-card"><div class="stat-icon si-purple"><i class="fas fa-dumpster"></i></div><div class="stat-info"><div class="s-lbl">Caçambas Ativas</div><div class="s-val">${rel.cacambasAtivas}/${rel.totalCacambas}</div></div></div>
   `;
 
-  const ms  = Object.keys(rel.mensais).sort();
+  const ms  = Object.keys(rel.mensais).sort((a, b) => a.localeCompare(b)); // chaves "AAAA-MM"
   const lb  = ms.map(m => { const [y, o] = m.split('-'); return MA[+o-1] + ' ' + y.slice(2); });
   const rv  = ms.map(m => rel.mensais[m].receita);
 
@@ -161,7 +161,7 @@ function renderRelatorio() {
     <div class="stat-card"><div class="stat-icon si-purple"><i class="fas fa-check-circle"></i></div><div class="stat-info"><div class="s-lbl">Concluídos</div><div class="s-val">${(rel.statusCount && (rel.statusCount.concluido || 0)) + (rel.statusCount && (rel.statusCount.recolhida || 0))}</div></div></div>
   `;
 
-  const ms  = Object.keys(rel.mensais).sort();
+  const ms  = Object.keys(rel.mensais).sort((a, b) => a.localeCompare(b)); // chaves "AAAA-MM"
   const lb  = ms.map(m => { const [, o] = m.split('-'); return MA[+o-1]; });
   const pv  = ms.map(m => rel.mensais[m].pedidos);
   const rv  = ms.map(m => rel.mensais[m].receita);
