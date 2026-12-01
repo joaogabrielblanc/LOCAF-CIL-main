@@ -410,6 +410,7 @@ async function confirmarPedido() {
 
   // Grava no Azure SQL pelo procedimento sp_criar_pedido
   let gravouNoBanco = false;
+  let valorGravado = null;
   let avisos = [];
   let erroBanco = null;
   let idPedido = null;
@@ -427,6 +428,11 @@ async function confirmarPedido() {
         gravouNoBanco = true;
         avisos  = Array.isArray(resApi.avisos) ? resApi.avisos : [];
         idPedido = resApi.dado ? resApi.dado.id_pedido : null;
+        // O valor que vale e o que fn_calcula_valor_pedido devolveu.
+        // O calculo do front e so uma estimativa para a tela do modal.
+        if (resApi.dado && resApi.dado.valor !== undefined) {
+          valorGravado = DadosComum.numero(resApi.dado.valor);
+        }
       } else if (resApi.erro) {
         erroBanco = resApi.erro;
       }
@@ -452,8 +458,10 @@ async function confirmarPedido() {
         + avisos.map(a => '<div><i class="fas fa-triangle-exclamation"></i> ' + a + '</div>').join('')
         + '</div>'
       : '';
+    const valorFinal = valorGravado === null ? valor : valorGravado;
     sMsg.innerHTML = '<i class="fas fa-check-circle"></i> Pedido ' + (idPedido || '') +
-      ' gravado no Azure SQL por sp_criar_pedido. Valor calculado: R$ ' + valor.toLocaleString('pt-BR') + '.' + listaAvisos;
+      ' gravado no Azure SQL por sp_criar_pedido. Valor calculado pelo banco: R$ ' +
+      valorFinal.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '.' + listaAvisos;
     sMsg.style.display = 'block';
   }
   setTimeout(() => { fecharModal(); void renderVisao(); }, avisos.length ? 3200 : 1800);

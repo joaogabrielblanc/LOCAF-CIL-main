@@ -109,6 +109,29 @@ const Dados = {
     return DB.getCacambas({ afiliadoId: sess.id }).map(c => ({ ...c, id: String(c.id), preco: Number(c.preco || 0) }));
   },
 
+  // Quais cacambas estao locadas agora, pela view vw_cacambas_situacao.
+  // Devolve um mapa id -> { pedido, livreEm } so com as ocupadas.
+  async situacao() {
+    const mapa = {};
+    if (!window.ApiService) return mapa;
+    try {
+      const r = DadosComum.corpo(await ApiService.bd2Get('/cacambas/situacao', { id_afiliado: sess.id }));
+      if (r.sucesso && Array.isArray(r.dados)) {
+        r.dados.forEach(c => {
+          if (c.tem_pedido_em_andamento) {
+            mapa[String(c.id_cacamba)] = {
+              pedido: c.pedido_atual,
+              livreEm: c.livre_a_partir_de ? DadosComum.dataBR(c.livre_a_partir_de) : null
+            };
+          }
+        });
+      }
+    } catch (e) {
+      console.warn('[API] falha ao buscar situacao das cacambas:', e);
+    }
+    return mapa;
+  },
+
   async cobertura() {
     if (window.ApiService) {
       try {
@@ -349,7 +372,7 @@ async function renderRelatorio() {
 async function renderCacambas() {
   const grid = document.getElementById('cacambaGrid');
   grid.innerHTML = '<div class="empty-g"><i class="fas fa-spinner fa-spin" style="color:#2d5a3d;"></i>Carregando caçambas do banco...</div>';
-  const [lista, cob] = await Promise.all([Dados.cacambas(), Dados.cobertura()]);
+  const [lista, cob, situacao] = await Promise.all([Dados.cacambas(), Dados.cobertura(), Dados.situacao()]);
 
   document.getElementById('alertaCobCacamba').style.display = cob.length ? 'none' : 'inline-flex';
 
@@ -358,12 +381,18 @@ async function renderCacambas() {
     : 'Nenhuma área de entrega definida';
 
   document.getElementById('cacambaGrid').innerHTML = lista.length
-    ? lista.map(c => `
+    ? lista.map(c => {
+      // "Pausada" e escolha da empresa; "Locada" vem do banco, da view de situacao
+      const ocupada = situacao[String(c.id)];
+      let selo = { classe: 'on', texto: 'Disponível' };
+      if (!c.disponivel) selo = { classe: 'off', texto: 'Pausada' };
+      else if (ocupada) selo = { classe: 'off', texto: 'Locada' };
+      return `
       <div class="cacamba-card ${c.disponivel ? '' : 'inativa'}">
         <div class="cc-img-area">
           ${c.imagem ? `<img src="${c.imagem}" onerror="this.style.display='none'">` : `<i class="fas ${ICONS[c.tipo]||'fa-dumpster'}"></i>`}
           <span class="cc-tipo-badge">${TIPO_L[c.tipo] || c.tipo}</span>
-          <span class="cc-disp-badge ${c.disponivel ? 'on' : 'off'}">${c.disponivel ? 'Disponível' : 'Pausada'}</span>
+          <span class="cc-disp-badge ${selo.classe}">${selo.texto}</span>
         </div>
         <div class="cc-body">
           <div class="cc-nome">${c.nome}</div>
@@ -373,6 +402,7 @@ async function renderCacambas() {
             <div class="spec"><div class="k">Peso máx.</div><div class="v">${c.peso_max || '—'}</div></div>
             <div class="spec"><div class="k">Preço/sem</div><div class="v">R$ ${(c.preco||0).toLocaleString('pt-BR')}</div></div>
           </div>
+          ${ocupada ? `<div class="cc-cobertura" style="color:#8a6d00;"><i class="fas fa-truck-ramp-box"></i><span>Locada no pedido #${String(ocupada.pedido).padStart(3, '0')}${ocupada.livreEm ? ' · livre a partir de ' + ocupada.livreEm : ''}</span></div>` : ''}
           <div class="cc-cobertura"><i class="fas fa-map-marker-alt"></i><span>${cobTxt}</span></div>
           <div class="cc-desc">${c.descricao || ''}</div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
@@ -384,7 +414,8 @@ async function renderCacambas() {
             <button class="btn-sm btn-del"  onclick="void delCacamba('${c.id}')"><i class="fas fa-trash"></i></button>
           </div>
         </div>
-      </div>`)
+      </div>`;
+    })
     .join('')
     : `<div class="empty-g"><i class="fas fa-dumpster" style="color:#ccc;"></i>Nenhuma caçamba cadastrada.<br>Clique em "Nova Caçamba" para começar.</div>`;
 }
