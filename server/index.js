@@ -125,6 +125,21 @@ app.get('/api/teste-banco', async (req, res) => {
 // SERVIR FRONTEND
 // =====================================================
 
+// ─────────────────────────────────────────────────────
+// Os arquivos estaticos saem da raiz do projeto, que tambem contem o
+// codigo do servidor. Sem este bloqueio, /server/routes/auth.js e o
+// script do banco ficavam baixaveis por qualquer visitante.
+// ─────────────────────────────────────────────────────
+const CAMINHOS_INTERNOS = /^\/(server|node_modules|tests|coverage|scripts|\.)/i;
+
+app.use((req, res, next) => {
+  // bloqueia as pastas internas e qualquer arquivo oculto (.env, .git, ...)
+  if (CAMINHOS_INTERNOS.test(req.path) || /\/\.[^/]/.test(req.path)) {
+    return res.status(404).json({ sucesso: false, erro: 'Não encontrado.' });
+  }
+  next();
+});
+
 app.use(express.static(path.join(__dirname, '..')));
 
 
