@@ -7,21 +7,6 @@ void (async function () {
   if (s && s.tipo === 'cliente') location.href = '../cliente/dashboard.html';
 })();
 
-function setTab(t) {
-  document.querySelectorAll('.auth-tab').forEach((el, i) =>
-    el.classList.toggle('active', i === (t === 'login' ? 0 : 1))
-  );
-  document.getElementById('panelLogin').style.display    = t === 'login'    ? 'block' : 'none';
-  document.getElementById('panelCadastro').style.display = t === 'cadastro' ? 'block' : 'none';
-}
-
-function showError(id, msg) {
-  const el = document.getElementById(id);
-  el.querySelector('span').textContent = msg;
-  el.classList.add('visible');
-}
-function hideError(id) { document.getElementById(id).classList.remove('visible'); }
-
 // ── Elementos ─────────────────────────────────────────
 const elLEmail   = document.getElementById('lEmail');
 const elLSenha   = document.getElementById('lSenha');
@@ -34,22 +19,6 @@ const elCEstado  = document.getElementById('cEstado');
 const elCSenha   = document.getElementById('cSenha');
 
 // ── Validações de campo ───────────────────────────────
-function vEmail(input, fieldId) {
-  const field = document.getElementById(fieldId);
-  const v = input.value.trim();
-  if (!v) { setEstado(field, 'neutro'); return false; }
-  if (Validador.email(v)) { setEstado(field, 'valido', 'E-mail válido'); return true; }
-  setEstado(field, 'invalido', 'Digite um e-mail válido (ex: nome@email.com)');
-  return false;
-}
-
-function vSenhaLogin(input, fieldId) {
-  const field = document.getElementById(fieldId);
-  if (!input.value) { setEstado(field, 'neutro'); return false; }
-  setEstado(field, 'valido');
-  return true;
-}
-
 function vEmpresa(input, fieldId) {
   const field = document.getElementById(fieldId);
   const v = input.value.trim();
@@ -65,26 +34,6 @@ function vCnpj(input, fieldId) {
   if (Validador.cnpj(input.value)) { setEstado(field, 'valido', 'CNPJ válido'); return true; }
   setEstado(field, 'invalido', 'CNPJ inválido — verifique os números');
   return false;
-}
-
-function vTelefone(input, fieldId) {
-  const field = document.getElementById(fieldId);
-  if (!input.value.trim()) { setEstado(field, 'neutro'); return true; } // opcional
-  if (Validador.telefone(input.value)) { setEstado(field, 'valido', 'Telefone válido'); return true; }
-  setEstado(field, 'invalido', 'Telefone incompleto');
-  return false;
-}
-
-function vSenhaCadastro(input, fieldId, barId) {
-  const field = document.getElementById(fieldId);
-  const v = input.value;
-  const bar = document.querySelector('#' + barId + ' span');
-  if (!v) { setEstado(field, 'neutro'); if (bar) bar.style.width = '0'; return false; }
-  const f = Validador.forcaSenha(v);
-  if (bar) { bar.style.width = f.pct + '%'; bar.style.background = f.cor; }
-  if (v.length < 6) { setEstado(field, 'invalido', 'Minimo de 6 caracteres'); return false; }
-  setEstado(field, 'valido', 'Senha ' + f.label.toLowerCase());
-  return true;
 }
 
 // ── Listeners em tempo real ───────────────────────────
