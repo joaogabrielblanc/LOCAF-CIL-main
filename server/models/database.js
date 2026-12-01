@@ -156,8 +156,8 @@ const Cacambas = {
   buscarPorLocalidade(cidade, estado, cepNum) {
     const afs = _data.afiliados.filter(af => {
       for (const fx of (af.cobertura||[])) {
-        const ini = parseInt((fx.cep_inicio||'').replace(/\D/g,''),10);
-        const fim = parseInt((fx.cep_fim||'').replace(/\D/g,''),10);
+        const ini = Number.parseInt((fx.cep_inicio||'').replace(/\D/g,''),10);
+        const fim = Number.parseInt((fx.cep_fim||'').replace(/\D/g,''),10);
         if (cepNum && cepNum >= ini && cepNum <= fim) return true;
         if (fx.cidade && cidade && fx.cidade.toLowerCase() === cidade.toLowerCase()) return true;
       }

@@ -32,7 +32,7 @@
     <div class="error-msg" id="errLogin"><i class="fas fa-exclamation-circle"></i><span></span></div>
 
     <div class="field" id="f-loginEmail">
-      <label>E-mail</label>
+      <label for="loginEmail">E-mail</label>
       <div class="input-wrap">
         <i class="fas fa-envelope"></i>
         <input type="email" id="loginEmail" placeholder="seu@email.com" autocomplete="email" inputmode="email">
@@ -41,7 +41,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-loginSenha">
-      <label>Senha</label>
+      <label for="loginSenha">Senha</label>
       <div class="input-wrap">
         <i class="fas fa-lock"></i>
         <input type="password" id="loginSenha" placeholder="Digite sua senha" autocomplete="current-password">
@@ -73,7 +73,7 @@
     <div class="error-msg" id="errCad"><i class="fas fa-exclamation-circle"></i><span></span></div>
 
     <div class="field" id="f-cadNome">
-      <label>Nome completo</label>
+      <label for="cadNome">Nome completo</label>
       <div class="input-wrap">
         <i class="fas fa-user"></i>
         <input type="text" id="cadNome" placeholder="Seu nome completo" autocomplete="name">
@@ -82,7 +82,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-cadEmail">
-      <label>E-mail</label>
+      <label for="cadEmail">E-mail</label>
       <div class="input-wrap">
         <i class="fas fa-envelope"></i>
         <input type="email" id="cadEmail" placeholder="seu@email.com" autocomplete="email" inputmode="email">
@@ -92,7 +92,7 @@
     </div>
     <div class="row2">
       <div class="field" id="f-cadTel">
-        <label>Telefone</label>
+        <label for="cadTel">Telefone</label>
         <div class="input-wrap">
           <i class="fas fa-phone"></i>
           <input type="tel" id="cadTel" placeholder="(00) 00000-0000" maxlength="15" inputmode="numeric">
@@ -101,7 +101,7 @@
         <div class="field-hint"></div>
       </div>
       <div class="field" id="f-cadCep">
-        <label>CEP</label>
+        <label for="cadCep">CEP</label>
         <div class="input-wrap">
           <i class="fas fa-map-marker-alt"></i>
           <input type="text" id="cadCep" placeholder="00000-000" maxlength="9" inputmode="numeric">
@@ -111,7 +111,7 @@
       </div>
     </div>
     <div class="field" id="f-cadSenha">
-      <label>Senha</label>
+      <label for="cadSenha">Senha</label>
       <div class="input-wrap">
         <i class="fas fa-lock"></i>
         <input type="password" id="cadSenha" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
@@ -134,6 +134,7 @@
 <script src="../../lib/db.js"></script>
 <script src="../../assets/js/api.js"></script>
 <script src="../../assets/js/validacao.js"></script>
+<script src="../../assets/js/auth-comum.js"></script>
 <script src="../../assets/js/login-cliente.js"></script>
 </body>
 </html>

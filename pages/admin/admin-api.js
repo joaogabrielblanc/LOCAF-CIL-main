@@ -1,4 +1,4 @@
-// admin-api.js — Camada de dados do admin integrada à API Backend + PostgreSQL
+// admin-api.js — Camada de dados do admin integrada a API Backend + Azure SQL
 // Mantém fallback transparente para localStorage (DB) caso a API esteja offline.
 
 const AdminAPI = {
@@ -90,13 +90,13 @@ const AdminAPI = {
         const d = res.dados;
         return {
           sucesso: true,
-          fonte: 'API PostgreSQL (Neon)',
+          fonte: 'Azure SQL',
           stats: {
             clientes: d.total_clientes,
             afiliados: d.total_afiliados,
             cacambas: d.total_cacambas,
             pedidos: d.total_pedidos,
-            receita: parseFloat(d.faturamento_total || 0),
+            receita: Number.parseFloat(d.faturamento_total || 0),
             pedidos_concluidos: d.pedidos_concluidos,
             pedidos_pendentes: d.pedidos_pendentes,
             pedidos_entregues: d.pedidos_entregues
@@ -122,11 +122,11 @@ const AdminAPI = {
           telefone: c.telefone || '—',
           cep: c.cep || '—',
           endereco: c.endereco || '—',
-          pedidos: parseInt(c.total_pedidos || 0, 10),
-          ativo: c.ativo !== false,
-          criado_em: c.criado_em || new Date().toISOString()
+          pedidos: Number.parseInt(c.total_pedidos || 0, 10),
+          ativo: !(c.ativo === false || c.ativo === 0),
+          criado_em: c.criado_em || null
         }));
-        return { sucesso: true, total: res.total || clientes.length, clientes, fonte: 'API PostgreSQL' };
+        return { sucesso: true, total: res.total || clientes.length, clientes, fonte: 'Azure SQL' };
       }
     }
 
@@ -152,8 +152,8 @@ const AdminAPI = {
             telefone: c.telefone,
             cep: c.cep,
             endereco: c.endereco,
-            pedidos: parseInt(c.total_pedidos || 0, 10),
-            ativo: c.ativo !== false
+            pedidos: Number.parseInt(c.total_pedidos || 0, 10),
+            ativo: !(c.ativo === false || c.ativo === 0)
           }
         };
       }
@@ -164,13 +164,43 @@ const AdminAPI = {
   },
 
   async updateCliente(id, dados) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.atualizarClienteAdmin(id, dados);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao atualizar cliente na API:', e);
+      }
+    }
     const r = await DB.atualizarCliente(id, dados);
-    return r.success ? { sucesso: true } : { sucesso: false, erro: r.error };
+    return r.success ? { sucesso: true, origem: 'localStorage' } : { sucesso: false, erro: r.error };
   },
 
-  deleteCliente(id) {
+  // A exclusao e tentada no banco: os triggers INSTEAD OF DELETE
+  // barram e devolvem a mensagem escrita no proprio trigger.
+  async deleteCliente(id) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.excluirClienteAdmin(id);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao excluir cliente na API:', e);
+      }
+    }
     DB.deletarCliente(id);
-    return { sucesso: true };
+    return { sucesso: true, origem: 'localStorage' };
+  },
+
+  async desativarCliente(id, motivo) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.desativarClienteAdmin(id, motivo);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao desativar cliente na API:', e);
+      }
+    }
+    return { sucesso: false, erro: 'API indisponível para desativar.' };
   },
 
   // ── Afiliados (Consulta agrupada com caçambas e pedidos)
@@ -183,16 +213,16 @@ const AdminAPI = {
           id: a.id_afiliado,
           empresa: a.empresa,
           cnpj: a.cnpj || '—',
-          email: a.email || `${a.empresa.toLowerCase().replace(/[^a-z0-9]/g, '')}@afiliado.com`,
+          email: a.email || '—',
           telefone: a.telefone || '—',
           cidade: a.cidade || '',
           estado: a.estado || '',
-          cacambas: parseInt(a.total_cacambas || 0, 10),
-          pedidos: parseInt(a.total_pedidos || 0, 10),
-          ativo: a.ativo !== false,
-          criado_em: a.criado_em || new Date().toISOString()
+          cacambas: Number.parseInt(a.total_cacambas || 0, 10),
+          pedidos: Number.parseInt(a.total_pedidos || 0, 10),
+          ativo: !(a.ativo === false || a.ativo === 0),
+          criado_em: a.criado_em || null
         }));
-        return { sucesso: true, total: res.total || afiliados.length, afiliados, fonte: 'API PostgreSQL' };
+        return { sucesso: true, total: res.total || afiliados.length, afiliados, fonte: 'Azure SQL' };
       }
     }
 
@@ -220,7 +250,7 @@ const AdminAPI = {
             telefone: a.telefone,
             cidade: a.cidade,
             estado: a.estado,
-            ativo: a.ativo !== false
+            ativo: !(a.ativo === false || a.ativo === 0)
           }
         };
       }
@@ -231,16 +261,44 @@ const AdminAPI = {
   },
 
   async updateAfiliado(id, dados) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.atualizarAfiliadoAdmin(id, dados);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao atualizar empresa na API:', e);
+      }
+    }
     const r = await DB.atualizarAfiliado(id, dados);
-    return r.success ? { sucesso: true } : { sucesso: false, erro: r.error };
+    return r.success ? { sucesso: true, origem: 'localStorage' } : { sucesso: false, erro: r.error };
   },
 
-  deleteAfiliado(id) {
+  async deleteAfiliado(id) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.excluirAfiliadoAdmin(id);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao excluir empresa na API:', e);
+      }
+    }
     DB.deletarAfiliado(id);
-    return { sucesso: true };
+    return { sucesso: true, origem: 'localStorage' };
   },
 
-  // ── Caçambas (Consulta no Neon PostgreSQL) ──────────
+  async desativarAfiliado(id) {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.desativarAfiliadoAdmin(id);
+        if (r) return r;
+      } catch (e) {
+        console.warn('Erro ao desativar empresa na API:', e);
+      }
+    }
+    return { sucesso: false, erro: 'API indisponível para desativar.' };
+  },
+
+  // ── Cacambas (consulta no Azure SQL) ────────────────
   async getCacambas() {
     if (window.ApiService) {
       const res = await ApiService.getCacambas();
@@ -253,12 +311,12 @@ const AdminAPI = {
           capacidade: c.capacidade || '—',
           dimensoes: c.dimensoes || '—',
           peso_max: c.peso_max || '—',
-          preco: parseFloat(c.preco || 0),
+          preco: Number.parseFloat(c.preco || 0),
           empresa: c.empresa_afiliado || 'Empresa Parceira',
           cidade: c.cidade_afiliado || '—',
           disponivel: c.disponivel !== false
         }));
-        return { sucesso: true, total: res.total || cacambas.length, cacambas, fonte: 'API PostgreSQL' };
+        return { sucesso: true, total: res.total || cacambas.length, cacambas, fonte: 'Azure SQL' };
       }
     }
 
@@ -281,12 +339,12 @@ const AdminAPI = {
           nomeCacamba: p.cacamba_nome,
           tipoCacamba: p.cacamba_tipo,
           data: p.data_pedido ? new Date(p.data_pedido).toLocaleDateString('pt-BR') : '—',
-          valor: parseFloat(p.valor || 0),
+          valor: Number.parseFloat(p.valor || 0),
           status: p.status
         }));
         return {
           sucesso: true,
-          fonte: 'API PostgreSQL (Neon)',
+          fonte: 'Azure SQL',
           pedidos,
           pagina: res.pagina,
           limite: res.limite,
@@ -382,7 +440,7 @@ const AdminAPI = {
         ]);
         if (c?.dados?.length || a?.dados?.length || p?.dados?.length) {
           dump = {
-            origem: 'API PostgreSQL (Neon)',
+            origem: 'Azure SQL',
             exportado_em: new Date().toISOString(),
             estatisticas: s?.dados || null,
             clientes: c?.dados || [],

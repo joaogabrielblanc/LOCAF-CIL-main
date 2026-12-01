@@ -65,7 +65,7 @@
       <p>Gerencie todos os clientes cadastrados na plataforma.</p>
     </div>
     <div class="toolbar">
-      <input type="text" class="search-input" id="searchClientes" placeholder="Buscar por nome ou e-mail..." oninput="filtrarClientes()">
+      <input type="text" class="search-input" id="searchClientes" placeholder="Buscar por nome ou e-mail..." oninput="filtrarClientes()" aria-label="Buscar por nome ou e-mail...">
     </div>
     <div class="panel">
       <table>
@@ -82,7 +82,7 @@
       <p>Gerencie todas as empresas cadastradas como afiliadas.</p>
     </div>
     <div class="toolbar">
-      <input type="text" class="search-input" id="searchAfiliados" placeholder="Buscar por empresa ou e-mail..." oninput="filtrarAfiliados()">
+      <input type="text" class="search-input" id="searchAfiliados" placeholder="Buscar por empresa ou e-mail..." oninput="filtrarAfiliados()" aria-label="Buscar por empresa ou e-mail...">
     </div>
     <div class="panel">
       <table>
@@ -96,10 +96,10 @@
   <section class="page" id="page-cacambas">
     <div class="page-hd">
       <h1>Caçambas <span class="count-badge" id="countCacambas"></span></h1>
-      <p>Todas as caçambas cadastradas pelas empresas parceiras no PostgreSQL (Neon).</p>
+      <p>Todas as caçambas cadastradas pelas empresas parceiras no Azure SQL.</p>
     </div>
     <div class="toolbar">
-      <input type="text" class="search-input" id="searchCacambas" placeholder="Buscar por modelo, tipo, empresa ou cidade..." oninput="filtrarCacambas()">
+      <input type="text" class="search-input" id="searchCacambas" placeholder="Buscar por modelo, tipo, empresa ou cidade..." oninput="filtrarCacambas()" aria-label="Buscar por modelo, tipo, empresa ou cidade...">
     </div>
     <div class="panel">
       <div class="tbl-wrap">
@@ -118,8 +118,8 @@
       <p>Visão global de todos os pedidos da plataforma.</p>
     </div>
     <div class="toolbar" style="display:flex;gap:10px;align-items:center;">
-      <input type="text" class="search-input" id="searchPedidos" placeholder="Buscar por cliente ou empresa..." oninput="filtrarPedidos()" style="flex:1;">
-      <select class="sel-filtro" id="filtroStatusPedido" onchange="filtrarPedidos()">
+      <input type="text" class="search-input" id="searchPedidos" placeholder="Buscar por cliente ou empresa..." oninput="filtrarPedidos()" style="flex:1;" aria-label="Buscar por cliente ou empresa...">
+      <select class="sel-filtro" id="filtroStatusPedido" onchange="filtrarPedidos()" aria-label="Filtro status pedido">
         <option value="">Todos os status</option>
         <option value="pendente">Pendente</option>
         <option value="a-caminho">A caminho</option>
@@ -160,11 +160,11 @@
     </div>
   </section>
 
-  <!-- ── RELATÓRIOS BD2 (funções, views, procedures e triggers do PostgreSQL) ── -->
+  <!-- ── RELATÓRIOS BD2 (funções, views, procedures e triggers do SQL Server) ── -->
   <section class="page" id="page-bd2">
     <div class="page-hd">
       <h1>Relatórios BD2</h1>
-      <p>Consultas e operações feitas pelo próprio PostgreSQL (Neon): funções, views, stored procedures, triggers e subconsultas. Cada quadro mostra qual objeto do banco foi usado.</p>
+      <p>Consultas e operações feitas pelo próprio SQL Server no Azure: funções, views, stored procedures, triggers e subconsultas. Cada quadro mostra qual objeto do banco foi usado.</p>
     </div>
     <div class="db-tabs">
       <button class="db-tab active" data-bd2tab="catalogo"     onclick="BD2.aba(this)">Catálogo por CEP</button>
@@ -182,10 +182,10 @@
           <span class="sql-tag">fn_cacambas_disponiveis · fn_afiliado_atende_cep · fn_cacamba_ocupada · fn_calcula_valor_pedido</span>
         </div>
         <form class="bd2-form" onsubmit="BD2.buscarCatalogo(event)">
-          <label>CEP<input id="catCep" value="27310-000" required></label>
-          <label>Início<input type="date" id="catData" required></label>
+          <label for="catData">CEP<input id="catCep" value="27310-000" required aria-label="Cat cep"></label>
+          <label for="catDataFim">Início<input type="date" id="catData" required></label>
           <label>Fim<input type="date" id="catDataFim"></label>
-          <label>Tipo
+          <label for="catTipo">Tipo
             <select id="catTipo">
               <option value="">Todos</option>
               <option value="obra">Obra</option>
@@ -208,9 +208,9 @@
           <span class="sql-tag">CALL sp_criar_pedido · trigger tg_pedidos_before_insert</span>
         </div>
         <form class="bd2-form" onsubmit="BD2.criarPedido(event)">
-          <label>Cliente<select id="npCliente" required></select></label>
-          <label>Caçamba<select id="npCacamba" required></select></label>
-          <label>Início<input type="date" id="npData" required></label>
+          <label for="npCacamba">Cliente<select id="npCliente" required aria-label="Np cliente"></select></label>
+          <label for="npData">Caçamba<select id="npCacamba" required></select></label>
+          <label for="npDataFim">Início<input type="date" id="npData" required></label>
           <label>Fim<input type="date" id="npDataFim"></label>
           <button class="btn-export" type="submit"><i class="fas fa-save"></i> Criar pedido</button>
         </form>
@@ -222,7 +222,7 @@
           <span class="sql-tag">vw_pedidos_detalhados · sp_atualizar_status_pedido · sp_cancelar_pedido</span>
         </div>
         <div class="toolbar">
-          <select class="sel-filtro" id="bd2FiltroStatus" onchange="BD2.carregarPedidos()">
+          <select class="sel-filtro" id="bd2FiltroStatus" onchange="BD2.carregarPedidos()" aria-label="Bd2filtro status">
             <option value="">Todos os status</option>
             <option value="pendente">Pendente</option>
             <option value="a-caminho">A caminho</option>
@@ -230,7 +230,7 @@
             <option value="concluido">Concluído</option>
             <option value="cancelado">Cancelado</option>
           </select>
-          <label class="bd2-check"><input type="checkbox" id="bd2FiltroAtraso" onchange="BD2.carregarPedidos()"> Só em atraso</label>
+          <label class="bd2-check"><input type="checkbox" id="bd2FiltroAtraso" onchange="BD2.carregarPedidos()" aria-label="Bd2filtro atraso"> Só em atraso</label>
           <button class="btn-ed" onclick="BD2.concluirVencidos()" title="CALL sp_concluir_pedidos_vencidos"><i class="fas fa-calendar-check"></i> Concluir entregues vencidos</button>
         </div>
         <div id="bd2Pedidos"></div>
@@ -319,7 +319,7 @@
   <section class="page" id="page-banco">
     <div class="page-hd">
       <h1>Banco de Dados</h1>
-      <p>Visualize e exporte os registros do banco de dados (Neon PostgreSQL / LocalStorage).</p>
+      <p>Visualize e exporte os registros do banco de dados (Azure SQL).</p>
     </div>
     <div class="db-tabs">
       <button class="db-tab active" onclick="setDbTab('clientes',this)">Clientes</button>

@@ -31,7 +31,7 @@
         <div class="error-msg" id="errLogin"><i class="fas fa-exclamation-circle"></i><span></span></div>
 
     <div class="field" id="f-lEmail">
-      <label>E-mail</label>
+      <label for="lEmail">E-mail</label>
       <div class="input-wrap">
         <i class="fas fa-envelope"></i>
         <input type="email" id="lEmail" placeholder="empresa@email.com" autocomplete="email" inputmode="email">
@@ -40,7 +40,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-lSenha">
-      <label>Senha</label>
+      <label for="lSenha">Senha</label>
       <div class="input-wrap">
         <i class="fas fa-lock"></i>
         <input type="password" id="lSenha" placeholder="Digite sua senha" autocomplete="current-password">
@@ -66,7 +66,7 @@
     <div class="error-msg" id="errCad"><i class="fas fa-exclamation-circle"></i><span></span></div>
 
     <div class="field" id="f-cEmpresa">
-      <label>Nome da Empresa</label>
+      <label for="cEmpresa">Nome da Empresa</label>
       <div class="input-wrap">
         <i class="fas fa-building"></i>
         <input type="text" id="cEmpresa" placeholder="Caçambas XYZ Ltda.">
@@ -75,7 +75,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-cCnpj">
-      <label>CNPJ</label>
+      <label for="cCnpj">CNPJ</label>
       <div class="input-wrap">
         <i class="fas fa-id-card"></i>
         <input type="text" id="cCnpj" placeholder="00.000.000/0001-00" maxlength="18" inputmode="numeric">
@@ -84,7 +84,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-cEmail">
-      <label>E-mail</label>
+      <label for="cEmail">E-mail</label>
       <div class="input-wrap">
         <i class="fas fa-envelope"></i>
         <input type="email" id="cEmail" placeholder="contato@empresa.com" autocomplete="email" inputmode="email">
@@ -93,7 +93,7 @@
       <div class="field-hint"></div>
     </div>
     <div class="field" id="f-cTel">
-      <label>Telefone</label>
+      <label for="cTel">Telefone</label>
       <div class="input-wrap">
         <i class="fas fa-phone"></i>
         <input type="tel" id="cTel" placeholder="(00) 00000-0000" maxlength="15" inputmode="numeric">
@@ -103,14 +103,14 @@
     </div>
     <div class="row2">
       <div class="field" id="f-cCidade">
-        <label>Cidade</label>
+        <label for="cCidade">Cidade</label>
         <div class="input-wrap">
           <i class="fas fa-city"></i>
           <input type="text" id="cCidade" placeholder="Volta Redonda">
         </div>
       </div>
       <div class="field" id="f-cEstado">
-        <label>Estado</label>
+        <label for="cEstado">Estado</label>
         <div class="input-wrap">
           <i class="fas fa-map"></i>
           <input type="text" id="cEstado" placeholder="RJ" maxlength="2" style="text-transform:uppercase;">
@@ -118,7 +118,7 @@
       </div>
     </div>
     <div class="field" id="f-cSenha">
-      <label>Senha</label>
+      <label for="cSenha">Senha</label>
       <div class="input-wrap">
         <i class="fas fa-lock"></i>
         <input type="password" id="cSenha" placeholder="Mínimo 6 caracteres" autocomplete="new-password">
@@ -141,6 +141,7 @@
 <script src="../../lib/db.js"></script>
 <script src="../../assets/js/api.js"></script>
 <script src="../../assets/js/validacao.js"></script>
+<script src="../../assets/js/auth-comum.js"></script>
 <script src="../../assets/js/login-afiliado.js"></script>
 </body>
 </html>

@@ -70,7 +70,7 @@ const Validador = {
     const calc = (base) => {
       let soma = 0, pos = base.length - 7;
       for (let i = 0; i < base.length; i++) {
-        soma += parseInt(base[i], 10) * pos--;
+        soma += Number.parseInt(base[i], 10) * pos--;
         if (pos < 2) pos = 9;
       }
       const r = soma % 11;

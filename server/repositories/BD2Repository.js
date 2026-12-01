@@ -14,21 +14,11 @@
 // Mais algumas consultas com subconsultas escritas direto no backend.
 
 const pool = require('../database/connection');
+const { sql } = pool;
 
-// Executa um CALL numa conexao propria para capturar os RAISE NOTICE da procedure
-async function chamarProcedure(sql, params) {
-  const client = await pool.connect();
-  const avisos = [];
-  const onNotice = (n) => avisos.push(n.message);
-  client.on('notice', onNotice);
-  try {
-    const { rows } = await client.query(sql, params);
-    return { saida: rows[0] || {}, avisos };
-  } finally {
-    client.removeListener('notice', onNotice);
-    client.release();
-  }
-}
+// As procedures do SQL Server devolvem mensagens por PRINT e valores por
+// parametro OUTPUT. pool.chamarProcedimento entrega os dois:
+//   { saida: { ... }, rows: [...], avisos: ['...'] }
 
 class BD2Repository {
 
@@ -38,7 +28,7 @@ class BD2Repository {
 
   static async cacambasDisponiveis({ cep, data, dataFim, tipo }) {
     const { rows } = await pool.query(
-      `SELECT * FROM fn_cacambas_disponiveis($1, $2::date, $3::date, $4)
+      `SELECT * FROM dbo.fn_cacambas_disponiveis($1, CAST($2 AS DATE), CAST($3 AS DATE), $4)
         ORDER BY valor_estimado, empresa`,
       [cep, data, dataFim || null, tipo || null]
     );
@@ -47,8 +37,9 @@ class BD2Repository {
 
   static async valorEstimado(idCacamba, data, dataFim) {
     const { rows } = await pool.query(
-      `SELECT fn_calcula_valor_pedido($1, $2::date, $3::date) AS valor,
-              (COALESCE($3::date, $2::date) - $2::date) + 1   AS dias`,
+      `SELECT dbo.fn_calcula_valor_pedido($1, CAST($2 AS DATE), CAST($3 AS DATE)) AS valor,
+              DATEDIFF(DAY, CAST($2 AS DATE),
+                       COALESCE(CAST($3 AS DATE), CAST($2 AS DATE))) + 1        AS dias`,
       [idCacamba, data, dataFim || null]
     );
     return rows[0];
@@ -57,7 +48,7 @@ class BD2Repository {
   static async faturamentoAfiliado(idAfiliado, inicio, fim) {
     const { rows } = await pool.query(
       `SELECT a.id_afiliado, a.empresa,
-              fn_faturamento_afiliado(a.id_afiliado, $2::date, $3::date) AS faturamento
+              dbo.fn_faturamento_afiliado(a.id_afiliado, CAST($2 AS DATE), CAST($3 AS DATE)) AS faturamento
          FROM afiliados a
         WHERE a.id_afiliado = $1`,
       [idAfiliado, inicio || null, fim || null]
@@ -67,7 +58,7 @@ class BD2Repository {
 
   static async resumoMensalAfiliado(idAfiliado, ano) {
     const { rows } = await pool.query(
-      `SELECT * FROM fn_resumo_mensal_afiliado($1, $2) ORDER BY mes`,
+      `SELECT * FROM dbo.fn_resumo_mensal_afiliado($1, $2) ORDER BY mes`,
       [idAfiliado, ano || null]
     );
     return rows;
@@ -91,7 +82,7 @@ class BD2Repository {
          FROM vw_pedidos_detalhados
         ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
         ORDER BY data_inicio DESC, id_pedido DESC
-        LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        OFFSET $${params.length} ROWS FETCH NEXT $${params.length - 1} ROWS ONLY`,
       params
     );
     return rows;
@@ -107,7 +98,7 @@ class BD2Repository {
   static async faturamentoMensal(idAfiliado) {
     const { rows } = await pool.query(
       `SELECT * FROM vw_faturamento_mensal
-        WHERE ($1::bigint IS NULL OR id_afiliado = $1)
+        WHERE ($1 IS NULL OR id_afiliado = $1)
         ORDER BY mes DESC, empresa`,
       [idAfiliado || null]
     );
@@ -129,7 +120,7 @@ class BD2Repository {
   static async rankingCacambas(tipo) {
     const { rows } = await pool.query(
       `SELECT * FROM vw_ranking_cacambas
-        WHERE ($1::varchar IS NULL OR tipo = $1)
+        WHERE ($1 IS NULL OR tipo = $1)
         ORDER BY posicao_geral, id_cacamba`,
       [tipo || null]
     );
@@ -141,7 +132,7 @@ class BD2Repository {
       `SELECT s.*
          FROM vw_cacambas_situacao s
          JOIN cacambas c ON c.id_cacamba = s.id_cacamba
-        WHERE ($1::bigint IS NULL OR c.id_afiliado = $1)
+        WHERE ($1 IS NULL OR c.id_afiliado = $1)
         ORDER BY s.id_cacamba`,
       [idAfiliado || null]
     );
@@ -199,15 +190,18 @@ class BD2Repository {
     const { rows } = await pool.query(`
       SELECT a.id_afiliado, a.empresa, a.cidade,
              (SELECT COUNT(*) FROM cacambas c
-               WHERE c.id_afiliado = a.id_afiliado AND c.disponivel) AS cacambas_em_operacao,
+               WHERE c.id_afiliado = a.id_afiliado AND c.disponivel = 1) AS cacambas_em_operacao,
              (SELECT MAX(p.data) FROM pedidos p
                WHERE p.id_afiliado = a.id_afiliado)                  AS ultima_locacao
         FROM afiliados a
-       WHERE a.ativo
+       WHERE a.ativo = 1
          AND NOT EXISTS (SELECT 1 FROM pedidos p
                           WHERE p.id_afiliado = a.id_afiliado
                             AND p.status IN ('pendente', 'a-caminho', 'entregue'))
-       ORDER BY ultima_locacao NULLS FIRST, a.empresa`);
+       ORDER BY CASE WHEN (SELECT MAX(p.data) FROM pedidos p
+                          WHERE p.id_afiliado = a.id_afiliado) IS NULL
+                     THEN 0 ELSE 1 END,
+                ultima_locacao, a.empresa`);
     return rows;
   }
 
@@ -237,21 +231,25 @@ class BD2Repository {
   // ------------------------------------------------------------
 
   static async criarPedido({ idCliente, idCacamba, data, dataFim, endereco }) {
-    const r = await chamarProcedure(
-      `CALL sp_criar_pedido($1, $2, $3::date, $4::date, $5, NULL)`,
-      [idCliente, idCacamba, data, dataFim || null, endereco || null]
-    );
+    const r = await pool.chamarProcedimento('dbo.sp_criar_pedido', {
+      id_cliente: idCliente,
+      id_cacamba: idCacamba,
+      data,
+      data_fim: dataFim || null,
+      endereco: endereco || null
+    }, { id_pedido: sql.BigInt });
     const pedido = await pool.query(
-      `SELECT * FROM vw_pedidos_detalhados WHERE id_pedido = $1`, [r.saida.p_id_pedido]
+      `SELECT * FROM vw_pedidos_detalhados WHERE id_pedido = $1`, [r.saida.id_pedido]
     );
     return { pedido: pedido.rows[0], avisos: r.avisos };
   }
 
   static async atualizarStatusPedido(idPedido, novoStatus, observacao) {
-    const r = await chamarProcedure(
-      `CALL sp_atualizar_status_pedido($1, $2, $3)`,
-      [idPedido, novoStatus, observacao || null]
-    );
+    const r = await pool.chamarProcedimento('dbo.sp_atualizar_status_pedido', {
+      id_pedido: idPedido,
+      novo_status: novoStatus,
+      observacao: observacao || null
+    });
     const pedido = await pool.query(
       `SELECT * FROM vw_pedidos_detalhados WHERE id_pedido = $1`, [idPedido]
     );
@@ -259,7 +257,10 @@ class BD2Repository {
   }
 
   static async cancelarPedido(idPedido, motivo) {
-    const r = await chamarProcedure(`CALL sp_cancelar_pedido($1, $2)`, [idPedido, motivo || null]);
+    const r = await pool.chamarProcedimento('dbo.sp_cancelar_pedido', {
+      id_pedido: idPedido,
+      motivo: motivo || null
+    });
     const pedido = await pool.query(
       `SELECT * FROM vw_pedidos_detalhados WHERE id_pedido = $1`, [idPedido]
     );
@@ -267,23 +268,24 @@ class BD2Repository {
   }
 
   static async reajustarPrecos(idAfiliado, percentual, tipo) {
-    const r = await chamarProcedure(
-      `CALL sp_reajustar_precos_afiliado($1, $2, $3, NULL)`,
-      [idAfiliado, percentual, tipo || null]
-    );
-    return { afetadas: r.saida.p_afetadas, avisos: r.avisos };
+    const r = await pool.chamarProcedimento('dbo.sp_reajustar_precos_afiliado', {
+      id_afiliado: idAfiliado,
+      percentual,
+      tipo: tipo || null
+    }, { afetadas: sql.Int });
+    return { afetadas: r.saida.afetadas, avisos: r.avisos };
   }
 
   static async desativarAfiliado(idAfiliado) {
-    const r = await chamarProcedure(`CALL sp_desativar_afiliado($1)`, [idAfiliado]);
+    const r = await pool.chamarProcedimento('dbo.sp_desativar_afiliado', { id_afiliado: idAfiliado });
     return { avisos: r.avisos };
   }
 
   static async concluirPedidosVencidos(diasTolerancia) {
-    const r = await chamarProcedure(
-      `CALL sp_concluir_pedidos_vencidos($1, NULL)`, [diasTolerancia || 0]
-    );
-    return { concluidos: r.saida.p_total, avisos: r.avisos };
+    const r = await pool.chamarProcedimento('dbo.sp_concluir_pedidos_vencidos', {
+      dias_tolerancia: diasTolerancia || 0
+    }, { total: sql.Int });
+    return { concluidos: r.saida.total, avisos: r.avisos };
   }
 }
 

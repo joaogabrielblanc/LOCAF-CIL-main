@@ -316,8 +316,8 @@ body.bg-afiliado {
 }
 .field-hint.ok  { display: flex; color: #1e8449; }
 .field-hint.err { display: flex; color: #c0392b; }
-.field-hint.ok::before  { content: '\f00c'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 10px; }
-.field-hint.err::before { content: '\f071'; font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 10px; }
+.field-hint.ok::before  { content: '\f00c'; font-family: 'Font Awesome 6 Free', sans-serif; font-weight: 900; font-size: 10px; }
+.field-hint.err::before { content: '\f071'; font-family: 'Font Awesome 6 Free', sans-serif; font-weight: 900; font-size: 10px; }
 
 /* ── Botão mostrar/ocultar senha ── */
 .toggle-senha {

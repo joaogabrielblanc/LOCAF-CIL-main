@@ -7,12 +7,29 @@ const ICONS = {
 };
 
 // ── Modal CEP ─────────────────────────────────────────
+function abrirCep() {
+  document.getElementById('modalCep').classList.add('open');
+  // trava a rolagem da pagina para o scroll acontecer dentro do modal
+  document.body.classList.add('modal-aberto');
+  document.getElementById('inputCep').focus();
+}
+
 function fecharCep() {
   document.getElementById('modalCep').classList.remove('open');
-  document.getElementById('divRes').style.display = 'none';
+  document.body.classList.remove('modal-aberto');
+  const res = document.getElementById('divRes');
+  res.style.display = 'none';
+  res.classList.remove('rolavel');
   document.getElementById('inputCep').value = '';
   document.getElementById('cepStatus').style.display = 'none';
 }
+
+// Esc fecha o modal
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && document.getElementById('modalCep').classList.contains('open')) {
+    fecharCep();
+  }
+});
 document.getElementById('modalCep').addEventListener('click', function (e) {
   if (e.target === this) fecharCep();
 });
@@ -22,7 +39,7 @@ document.getElementById('inputCep').addEventListener('input', function () {
   this.value = v;
 });
 document.getElementById('inputCep').addEventListener('keydown', e => {
-  if (e.key === 'Enter') buscarCep();
+  if (e.key === 'Enter') void buscarCep();
 });
 
 // ── Busca real por CEP via ViaCEP + API backend ───────
@@ -61,7 +78,7 @@ async function buscarCep() {
     status.className = 'cep-status success';
     status.innerHTML = `<i class="fas fa-map-marker-alt"></i> <strong>${cidadeApi} — ${estadoApi}</strong>${viacep.bairro ? ' · ' + viacep.bairro : ''}`;
 
-    // 2. Buscar caçambas via API PostgreSQL com fallback para localStorage
+    // 2. Buscar cacambas via API (Azure SQL) com fallback para localStorage
     let cacambas = [];
     if (window.ApiService) {
       try {
@@ -77,7 +94,7 @@ async function buscarCep() {
             tipo: c.tipo || 'obra',
             capacidade: c.capacidade,
             dimensoes: c.dimensoes,
-            preco: parseFloat(c.preco || 0),
+            preco: Number.parseFloat(c.preco || 0),
             empresa: c.empresa_afiliado || 'Empresa Afiliada'
           }));
         }
@@ -88,7 +105,7 @@ async function buscarCep() {
 
     if (!cacambas.length) {
       await DBReady;
-      cacambas = DB.buscarCacambasPorLocalidade(cidadeApi, estadoApi, parseInt(cep, 10));
+      cacambas = DB.buscarCacambasPorLocalidade(cidadeApi, estadoApi, Number.parseInt(cep, 10));
     }
 
     // 3. Renderizar resultados
@@ -121,6 +138,8 @@ async function buscarCep() {
     }
 
     divRes.style.display = 'block';
+    // com muitos resultados a lista ganha rolagem propria, dentro do modal
+    divRes.classList.toggle('rolavel', cacambas.length > 3);
 
   } catch (e) {
     status.className = 'cep-status error';

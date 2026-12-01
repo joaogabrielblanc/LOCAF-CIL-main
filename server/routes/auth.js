@@ -3,7 +3,7 @@
 
 const express  = require('express');
 const router   = express.Router();
-const { Clientes, Afiliados } = require('../models/database');
+const { Clientes, Afiliados, Admins } = require('../models/database');
 const { gerarToken, autenticar } = require('../middleware/auth');
 const { regras, checarErros }    = require('../middleware/validacao');
 
@@ -13,7 +13,7 @@ const { regras, checarErros }    = require('../middleware/validacao');
 // ─────────────────────────────────────────────────────
 // ─────────────────────────────────────────────────────
 // POST /api/auth/cadastro/cliente
-// Cadastra um novo cliente com senha criptografada (Neon + Mock)
+// Cadastra um novo cliente com senha criptografada (Azure SQL + Mock)
 // ─────────────────────────────────────────────────────
 router.post('/cadastro/cliente', regras.cadastroCliente, checarErros, async (req, res) => {
   const { nome, email, senha, telefone, cep, endereco } = req.body;
@@ -22,18 +22,24 @@ router.post('/cadastro/cliente', regras.cadastroCliente, checarErros, async (req
     return res.status(409).json({ sucesso: false, erro: 'E-mail já cadastrado.' });
   }
 
-  // 1. Salvar no Neon PostgreSQL
-  let neonCliente = null;
+  // 1. Salvar no Azure SQL
+  let clienteBanco = null;
   try {
     const ClientRepository = require('../repositories/ClientRepository');
-    neonCliente = await ClientRepository.criarCliente({ nome, email, senha, telefone, cep, endereco });
-  } catch (errNeon) {
-    console.warn('[AUTH] Falha ao persistir cliente no Neon:', errNeon.message);
+    clienteBanco = await ClientRepository.criarCliente({ nome, email, senha, telefone, cep, endereco });
+  } catch (errBanco) {
+    console.warn('[AUTH] Falha ao persistir cliente no banco:', errBanco.message);
   }
 
   // 2. Salvar no mock em memória para compatibilidade
   let usuario = Clientes.create({ nome, email, senha, telefone, cep, endereco });
-  const idFinal = usuario ? usuario.id : (neonCliente?.id_cliente ? String(neonCliente.id_cliente) : 'c1');
+
+  // O id do BANCO tem prioridade. O id do mock (tipo "c7") nao serve para
+  // nada no Azure SQL, e era ele que ia parar no token e na sessao, fazendo
+  // o banco recusar qualquer pedido de quem se cadastrou pelo site.
+  const idFinal = clienteBanco?.id_cliente
+    ? String(clienteBanco.id_cliente)
+    : (usuario ? usuario.id : 'c1');
   const token = gerarToken({ id: idFinal, tipo: 'cliente', email, nome });
 
   res.status(201).json({
@@ -54,7 +60,7 @@ router.post('/cadastro/cliente', regras.cadastroCliente, checarErros, async (req
 
 // ─────────────────────────────────────────────────────
 // POST /api/auth/cadastro/afiliado
-// Cadastra uma nova empresa afiliada (Neon + Mock)
+// Cadastra uma nova empresa afiliada (Azure SQL + Mock)
 // ─────────────────────────────────────────────────────
 router.post('/cadastro/afiliado', regras.cadastroAfiliado, checarErros, async (req, res) => {
   const { empresa, cnpj, email, senha, telefone, cidade, estado } = req.body;
@@ -63,18 +69,22 @@ router.post('/cadastro/afiliado', regras.cadastroAfiliado, checarErros, async (r
     return res.status(409).json({ sucesso: false, erro: 'E-mail já cadastrado para outra empresa.' });
   }
 
-  // 1. Salvar no Neon PostgreSQL
-  let neonAfiliado = null;
+  // 1. Salvar no Azure SQL
+  let afiliadoBanco = null;
   try {
     const ClientRepository = require('../repositories/ClientRepository');
-    neonAfiliado = await ClientRepository.criarAfiliado({ empresa, cnpj, email, senha, telefone, cidade, estado });
-  } catch (errNeon) {
-    console.warn('[AUTH] Falha ao persistir empresa no Neon:', errNeon.message);
+    afiliadoBanco = await ClientRepository.criarAfiliado({ empresa, cnpj, email, senha, telefone, cidade, estado });
+  } catch (errBanco) {
+    console.warn('[AUTH] Falha ao persistir empresa no banco:', errBanco.message);
   }
 
   // 2. Salvar no mock em memória para compatibilidade
   let usuario = Afiliados.create({ empresa, cnpj, email, senha, telefone, cidade, estado });
-  const idFinal = usuario ? usuario.id : (neonAfiliado?.id_afiliado ? String(neonAfiliado.id_afiliado) : 'a1');
+
+  // Mesma regra do cliente: o id do banco vem primeiro.
+  const idFinal = afiliadoBanco?.id_afiliado
+    ? String(afiliadoBanco.id_afiliado)
+    : (usuario ? usuario.id : 'a1');
   const token = gerarToken({ id: idFinal, tipo: 'afiliado', email, nome: empresa });
 
   res.status(201).json({
@@ -97,7 +107,7 @@ router.post('/cadastro/afiliado', regras.cadastroAfiliado, checarErros, async (r
 
 // ─────────────────────────────────────────────────────
 // POST /api/auth/login/cliente
-// Login com e-mail + senha → retorna JWT (verifica Memória e Neon)
+// Login com e-mail + senha → retorna JWT (verifica Memória e Azure SQL)
 // ─────────────────────────────────────────────────────
 router.post('/login/cliente', regras.login, checarErros, async (req, res) => {
   const { email, senha } = req.body;
@@ -105,7 +115,7 @@ router.post('/login/cliente', regras.login, checarErros, async (req, res) => {
   let usuario = Clientes.findByEmail(email);
   let senhaValida = usuario ? Clientes.verificarSenha(usuario, senha) : false;
 
-  // Se não validou na memória, verifica no Neon PostgreSQL
+  // Se não validou na memória, verifica no Azure SQL
   if (!senhaValida) {
     try {
       const pool = require('../database/connection');
@@ -121,7 +131,7 @@ router.post('/login/cliente', regras.login, checarErros, async (req, res) => {
         }
       }
     } catch (e) {
-      console.warn('[AUTH LOGIN CLIENTE] Erro ao consultar Neon:', e.message);
+      console.warn('[AUTH LOGIN CLIENTE] Erro ao consultar o banco:', e.message);
     }
   }
 
@@ -151,7 +161,7 @@ router.post('/login/afiliado', regras.login, checarErros, async (req, res) => {
   let usuario = Afiliados.findByEmail(email);
   let senhaValida = usuario ? Afiliados.verificarSenha(usuario, senha) : false;
 
-  // Se não validou na memória, verifica no Neon PostgreSQL
+  // Se não validou na memória, verifica no Azure SQL
   if (!senhaValida) {
     try {
       const pool = require('../database/connection');
@@ -166,7 +176,7 @@ router.post('/login/afiliado', regras.login, checarErros, async (req, res) => {
         }
       }
     } catch (e) {
-      console.warn('[AUTH LOGIN AFILIADO] Erro ao consultar Neon:', e.message);
+      console.warn('[AUTH LOGIN AFILIADO] Erro ao consultar o banco:', e.message);
     }
   }
 
@@ -191,33 +201,62 @@ router.post('/login/afiliado', regras.login, checarErros, async (req, res) => {
 // GET /api/auth/me
 // Retorna dados do usuário logado (token obrigatório)
 // ─────────────────────────────────────────────────────
-router.get('/me', autenticar, (req, res) => {
-  const { id, tipo } = req.usuario;
-  const usuario = tipo === 'cliente'
-    ? Clientes.findById(id)
-    : Afiliados.findById(id);
+router.get('/me', autenticar, async (req, res) => {
+  const { id, tipo, email } = req.usuario;
+
+  // 1. Consulta no Azure SQL (fonte de verdade)
+  const colunas = {
+    cliente:  { tabela: 'clientes',  chave: 'id_cliente',  campos: 'id_cliente AS id, nome, email, telefone, cep, endereco, ativo, criado_em' },
+    afiliado: { tabela: 'afiliados', chave: 'id_afiliado', campos: 'id_afiliado AS id, empresa, empresa AS nome, cnpj, email, telefone, cidade, estado, ativo, criado_em' },
+    admin:    { tabela: 'admins',    chave: 'id_admin',    campos: 'id_admin AS id, nome, email, criado_em' }
+  };
+  const cfg = colunas[tipo];
+
+  if (cfg) {
+    // Tokens antigos podem trazer um id do mock em memoria (tipo "c7"), que nao
+    // existe no banco. Nesse caso a busca cai para o e-mail, que o token tambem
+    // carrega, e a resposta devolve o id verdadeiro para a sessao se corrigir.
+    const porId = /^\d+$/.test(String(id));
+    const condicao = porId ? `${cfg.chave} = $1` : 'email = $1';
+    const valor = porId ? id : email;
+
+    if (valor) {
+      try {
+        const pool = require('../database/connection');
+        const r = await pool.query(`SELECT ${cfg.campos} FROM ${cfg.tabela} WHERE ${condicao}`, [valor]);
+        if (r.rows.length > 0) {
+          return res.json({ sucesso: true, usuario: { ...r.rows[0], id: String(r.rows[0].id), tipo }, fonte: 'Azure SQL' });
+        }
+      } catch (errDb) {
+        console.warn('[AUTH ME] Erro ao consultar o banco:', errDb.message);
+      }
+    }
+  }
+
+  // 2. Fallback para o mock em memoria
+  let usuario = null;
+  if (tipo === 'cliente')  usuario = Clientes.findById(id);
+  if (tipo === 'afiliado') usuario = Afiliados.findById(id);
+  if (tipo === 'admin')    usuario = Admins.findById(id);
 
   if (!usuario) {
     return res.status(404).json({ sucesso: false, erro: 'Usuário não encontrado.' });
   }
 
-  // Remover hash da senha antes de retornar
   const { senha_hash, ...dados } = usuario;
-  res.json({ sucesso: true, usuario: { ...dados, tipo } });
+  res.json({ sucesso: true, usuario: { ...dados, tipo }, fonte: 'memoria' });
 });
 
 // ─────────────────────────────────────────────────────
 // POST /api/auth/login/admin
 // Login exclusivo do administrador
 // ─────────────────────────────────────────────────────
-const { Admins } = require('../models/database');
-
 router.post('/login/admin', regras.login, checarErros, async (req, res) => {
   const { email, senha } = req.body;
   let admin = null;
   let senhaValida = false;
 
-  // 1. Tenta consultar na tabela admins do Neon PostgreSQL
+  // 1. Tenta consultar na tabela admins do Azure SQL
   try {
     const pool = require('../database/connection');
     const bcrypt = require('bcryptjs');
@@ -231,7 +270,7 @@ router.post('/login/admin', regras.login, checarErros, async (req, res) => {
       }
     }
   } catch (errDb) {
-    console.warn('[AUTH LOGIN ADMIN] Erro ao consultar Neon:', errDb.message);
+    console.warn('[AUTH LOGIN ADMIN] Erro ao consultar o banco:', errDb.message);
   }
 
   // 2. Fallback para memória se não encontrou no banco

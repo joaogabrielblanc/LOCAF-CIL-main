@@ -4,8 +4,8 @@ class ClientController {
 
     static async buscarPedidos(req, res) {
         try {
-            const page = parseInt(req.query.page) || 1;
-            const limit = parseInt(req.query.limit) || 10;
+            const page = Number.parseInt(req.query.page) || 1;
+            const limit = Number.parseInt(req.query.limit) || 10;
             const status = req.query.status || null;
             const ordem = req.query.ordem || req.query.order || 'asc';
 
@@ -19,7 +19,7 @@ class ClientController {
             const pedidos = await ClientRepository.buscarPedidos(page, limit, status, ordem);
 
             const total = pedidos.length > 0
-                ? parseInt(pedidos[0].total_registros)
+                ? Number.parseInt(pedidos[0].total_registros)
                 : 0;
 
             const totalPaginas = Math.ceil(total / limit);
@@ -225,7 +225,7 @@ class ClientController {
             const cacambaFormatada = nova ? { ...nova, id: nova.id_cacamba || nova.id } : null;
             res.status(201).json({
                 sucesso: true,
-                mensagem: 'Caçamba cadastrada com sucesso no banco de dados Neon!',
+                mensagem: 'Caçamba cadastrada com sucesso no banco de dados Azure SQL!',
                 dado: cacambaFormatada,
                 cacamba: cacambaFormatada
             });
@@ -244,17 +244,21 @@ class ClientController {
             const pedidoFormatado = novo ? { ...novo, id: novo.id_pedido || novo.id } : null;
             res.status(201).json({
                 sucesso: true,
-                mensagem: 'Pedido criado com sucesso no banco de dados Neon!',
+                mensagem: 'Pedido criado com sucesso no banco de dados Azure SQL!',
                 dado: pedidoFormatado,
                 pedido: pedidoFormatado
             });
         } catch (error) {
-            // Regra barrada por trigger/procedure (RAISE EXCEPTION): devolve a mensagem do banco
-            if (error.code === 'P0001') {
-                return res.status(String(error.detail).includes('50005') ? 409 : 400).json({
+            // Regra barrada por trigger/procedure (THROW 500xx): devolve a mensagem do banco
+            const numeros = [error.number, ...(error.precedingErrors || []).map((e) => e.number)]
+                .filter((n) => typeof n === 'number');
+            const codigoRegra = numeros.find((n) => n >= 50000 && n <= 59999);
+            if (codigoRegra) {
+                const origemErro = (error.precedingErrors || []).find((e) => e.number === codigoRegra) || error;
+                return res.status(codigoRegra === 50002 || codigoRegra === 50003 ? 400 : 409).json({
                     sucesso: false,
-                    erro: error.message,
-                    codigo: parseInt(String(error.detail || '').replace(/\D/g, ''), 10) || null
+                    erro: origemErro.message || error.message,
+                    codigo: codigoRegra
                 });
             }
             console.error('[ERRO CRIAR PEDIDO]', error);
@@ -279,7 +283,7 @@ class ClientController {
             const afiliadoFormatado = novo ? { ...novo, id: novo.id_afiliado || novo.id } : null;
             res.status(201).json({
                 sucesso: true,
-                mensagem: 'Empresa cadastrada com sucesso no banco de dados Neon!',
+                mensagem: 'Empresa cadastrada com sucesso no banco de dados Azure SQL!',
                 dado: afiliadoFormatado,
                 afiliado: afiliadoFormatado
             });
@@ -306,7 +310,7 @@ class ClientController {
             const clienteFormatado = novo ? { ...novo, id: novo.id_cliente || novo.id } : null;
             res.status(201).json({
                 sucesso: true,
-                mensagem: 'Cliente cadastrado com sucesso no banco de dados Neon!',
+                mensagem: 'Cliente cadastrado com sucesso no banco de dados Azure SQL!',
                 dado: clienteFormatado,
                 cliente: clienteFormatado
             });

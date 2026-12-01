@@ -3,9 +3,8 @@
 
 const express = require('express');
 const router  = express.Router();
-const { Admins, Clientes, Afiliados, Cacambas, Pedidos, statsGlobais } = require('../models/database');
+const { Clientes, Afiliados, Cacambas, Pedidos, statsGlobais } = require('../models/database');
 const { autenticar, exigirTipo, gerarToken } = require('../middleware/auth');
-const { body, validationResult } = require('express-validator');
 
 // Todas as rotas exigem token + tipo admin
 router.use(autenticar, exigirTipo('admin'));
@@ -34,34 +33,6 @@ router.get('/clientes/:id', (req, res) => {
   res.json({ sucesso: true, cliente: { ...dados, pedidos: Pedidos.findAll({ clienteId: c.id }) } });
 });
 
-router.put('/clientes/:id', [
-  body('nome').optional().trim().notEmpty(),
-  body('email').optional().isEmail().normalizeEmail(),
-  body('senha').optional().isLength({ min: 6 }),
-], (req, res) => {
-  const erros = validationResult(req);
-  if (!erros.isEmpty()) return res.status(400).json({ sucesso: false, erro: 'Dados inválidos.', detalhes: erros.array() });
-
-  const { nome, email, senha, telefone, cep, endereco, ativo } = req.body;
-
-  if (email) {
-    const existe = Clientes.findByEmail(email);
-    if (existe && existe.id !== req.params.id) {
-      return res.status(409).json({ sucesso: false, erro: 'E-mail já em uso.' });
-    }
-  }
-
-  const atualizado = Clientes.update(req.params.id, { nome, email, senha, telefone, cep, endereco, ativo });
-  if (!atualizado) return res.status(404).json({ sucesso: false, erro: 'Cliente não encontrado.' });
-  res.json({ sucesso: true, mensagem: 'Cliente atualizado.', cliente: atualizado });
-});
-
-router.delete('/clientes/:id', (req, res) => {
-  const ok = Clientes.delete(req.params.id);
-  if (!ok) return res.status(404).json({ sucesso: false, erro: 'Cliente não encontrado.' });
-  res.json({ sucesso: true, mensagem: 'Cliente excluído.' });
-});
-
 // ══════════════════════════════════════════════════════
 // AFILIADOS
 // ══════════════════════════════════════════════════════
@@ -87,34 +58,6 @@ router.get('/afiliados/:id', (req, res) => {
       pedidos:  Pedidos.findAll({ afiliadoId: a.id })
     }
   });
-});
-
-router.put('/afiliados/:id', [
-  body('empresa').optional().trim().notEmpty(),
-  body('email').optional().isEmail().normalizeEmail(),
-  body('senha').optional().isLength({ min: 6 }),
-], (req, res) => {
-  const erros = validationResult(req);
-  if (!erros.isEmpty()) return res.status(400).json({ sucesso: false, erro: 'Dados inválidos.', detalhes: erros.array() });
-
-  const { empresa, cnpj, email, senha, telefone, cidade, estado, ativo } = req.body;
-
-  if (email) {
-    const existe = Afiliados.findByEmail(email);
-    if (existe && existe.id !== req.params.id) {
-      return res.status(409).json({ sucesso: false, erro: 'E-mail já em uso.' });
-    }
-  }
-
-  const atualizado = Afiliados.update(req.params.id, { empresa, cnpj, email, senha, telefone, cidade, estado, ativo });
-  if (!atualizado) return res.status(404).json({ sucesso: false, erro: 'Afiliado não encontrado.' });
-  res.json({ sucesso: true, mensagem: 'Afiliado atualizado.', afiliado: atualizado });
-});
-
-router.delete('/afiliados/:id', (req, res) => {
-  const ok = Afiliados.delete(req.params.id);
-  if (!ok) return res.status(404).json({ sucesso: false, erro: 'Afiliado não encontrado.' });
-  res.json({ sucesso: true, mensagem: 'Afiliado excluído.' });
 });
 
 // ══════════════════════════════════════════════════════
@@ -145,5 +88,150 @@ router.get('/export', (req, res) => {
   res.setHeader('Content-Disposition', 'attachment; filename="locafacil-db.json"');
   res.send(JSON.stringify(db.getState(), null, 2));
 });
+
+// ─────────────────────────────────────────────────────
+// Edicao, exclusao e desativacao de pessoas no Azure SQL
+//
+// A regra de negocio vive no banco: os triggers
+// tg_clientes_bloqueia_delete e tg_afiliados_bloqueia_delete
+// sao INSTEAD OF DELETE e barram a exclusao simples. O caminho
+// correto e desativar, pelos procedimentos sp_desativar_cliente
+// e sp_desativar_afiliado.
+//
+// Cliente e afiliado seguem exatamente o mesmo fluxo, mudando so
+// a tabela, a chave e os campos. Por isso as rotas sao geradas a
+// partir da configuracao abaixo, em vez de existirem duas copias
+// de cada handler.
+// ─────────────────────────────────────────────────────
+
+const PESSOAS = {
+  clientes: {
+    rotulo: 'Cliente',
+    // concordancia escrita por extenso: "Empresa atualizada", nao "atualizado"
+    msgAtualizado: 'Cliente atualizado',
+    msgExcluido: 'Cliente excluído',
+    msgDesativado: 'Cliente desativado',
+    tabela: 'clientes',
+    chave: 'id_cliente',
+    procDesativar: 'dbo.sp_desativar_cliente',
+    aceitaMotivo: true,
+    colunas: ['nome', 'email', 'telefone', 'cep', 'endereco'],
+    retorno: 'id_cliente, nome, email, telefone, cep, endereco, ativo'
+  },
+  afiliados: {
+    rotulo: 'Empresa',
+    msgAtualizado: 'Empresa atualizada',
+    msgExcluido: 'Empresa excluída',
+    msgDesativado: 'Empresa desativada',
+    tabela: 'afiliados',
+    chave: 'id_afiliado',
+    procDesativar: 'dbo.sp_desativar_afiliado',
+    aceitaMotivo: false,
+    colunas: ['empresa', 'cnpj', 'email', 'telefone', 'cidade', 'estado'],
+    retorno: 'id_afiliado, empresa, cnpj, email, telefone, cidade, estado, ativo'
+  }
+};
+
+function erroDoBanco(e) {
+  // THROW 50020..50026 chegam com a mensagem escrita no proprio trigger
+  const num = e.number || e.code;
+  return {
+    erro: e.message ? String(e.message).replace(/^Error:\s*/, '') : 'Erro no banco de dados.',
+    codigo: num || null,
+    origem: 'Azure SQL'
+  };
+}
+
+function idValido(id) {
+  return /^\d+$/.test(String(id));
+}
+
+function respostaIdInvalido(res) {
+  return res.status(400).json({ sucesso: false, erro: 'Id inválido para o banco.' });
+}
+
+// Monta o UPDATE a partir das colunas configuradas para a entidade
+async function atualizarPessoa(cfg, id, corpo) {
+  const pool = require('../database/connection');
+  const bcrypt = require('bcryptjs');
+
+  const atribuicoes = cfg.colunas.map((col, i) => `${col} = $${i + 1}`).join(', ');
+  // campo ausente ou vazio vira NULL, como fazia o codigo anterior
+  const valores = cfg.colunas.map((col) => {
+    const v = corpo[col];
+    return v === undefined || v === null || v === '' ? null : v;
+  });
+  const posAtivo = cfg.colunas.length + 1;
+
+  await pool.query(
+    `UPDATE ${cfg.tabela} SET ${atribuicoes}, ativo = $${posAtivo} WHERE ${cfg.chave} = $${posAtivo + 1}`,
+    [...valores, corpo.ativo === false ? 0 : 1, id]
+  );
+
+  if (corpo.senha && String(corpo.senha).length >= 6) {
+    await pool.query(
+      `UPDATE ${cfg.tabela} SET senha_hash = $1 WHERE ${cfg.chave} = $2`,
+      [bcrypt.hashSync(String(corpo.senha), 10), id]
+    );
+  }
+
+  const r = await pool.query(
+    `SELECT ${cfg.retorno} FROM ${cfg.tabela} WHERE ${cfg.chave} = $1`, [id]
+  );
+  return r.rows[0];
+}
+
+for (const [caminho, cfg] of Object.entries(PESSOAS)) {
+  // PUT /api/admin/<caminho>/:id -> atualiza no banco
+  router.put(`/${caminho}/:id`, async (req, res) => {
+    if (!idValido(req.params.id)) return respostaIdInvalido(res);
+    try {
+      const dado = await atualizarPessoa(cfg, req.params.id, req.body || {});
+      return res.json({
+        sucesso: true,
+        mensagem: `${cfg.msgAtualizado} no banco.`,
+        dado, origem: 'Azure SQL'
+      });
+    } catch (e) {
+      console.warn(`[ADMIN PUT ${cfg.tabela}]`, e.message);
+      return res.status(409).json({ sucesso: false, ...erroDoBanco(e) });
+    }
+  });
+
+  // DELETE /api/admin/<caminho>/:id -> tenta excluir; o trigger deve barrar
+  router.delete(`/${caminho}/:id`, async (req, res) => {
+    if (!idValido(req.params.id)) return respostaIdInvalido(res);
+    try {
+      const pool = require('../database/connection');
+      await pool.query(`DELETE FROM ${cfg.tabela} WHERE ${cfg.chave} = $1`, [req.params.id]);
+      return res.json({ sucesso: true, mensagem: `${cfg.msgExcluido}.`, origem: 'Azure SQL' });
+    } catch (e) {
+      console.warn(`[ADMIN DELETE ${cfg.tabela}] bloqueado pelo banco:`, e.message);
+      return res.status(409).json({ sucesso: false, ...erroDoBanco(e) });
+    }
+  });
+
+  // POST /api/admin/<caminho>/:id/desativar -> procedimento do banco
+  router.post(`/${caminho}/:id/desativar`, async (req, res) => {
+    if (!idValido(req.params.id)) return respostaIdInvalido(res);
+    try {
+      const pool = require('../database/connection');
+      const entradas = { [cfg.chave]: Number.parseInt(req.params.id, 10) };
+      const motivo = req.body && req.body.motivo;
+      if (cfg.aceitaMotivo && motivo) entradas.motivo = String(motivo);
+
+      const r = await pool.chamarProcedimento(cfg.procDesativar, entradas);
+      return res.json({
+        sucesso: true,
+        mensagem: `${cfg.msgDesativado} por ${cfg.procDesativar.replace('dbo.', '')}.`,
+        avisos: r.avisos || [],
+        origem: 'Azure SQL'
+      });
+    } catch (e) {
+      console.warn(`[ADMIN DESATIVAR ${cfg.tabela}]`, e.message);
+      return res.status(409).json({ sucesso: false, ...erroDoBanco(e) });
+    }
+  });
+}
 
 module.exports = router;

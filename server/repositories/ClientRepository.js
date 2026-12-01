@@ -1,5 +1,49 @@
 const pool = require('../database/connection');
 
+
+// Partes de SELECT reaproveitadas pela listagem e pela busca por id.
+// Manter em um lugar so evita que as duas versoes saiam de sincronia
+// quando uma coluna nova entra, que foi o que ja aconteceu com ativo
+// e criado_em ficando de fora da listagem.
+const SELECT_CLIENTE = `
+    SELECT
+        c.id_cliente,
+        c.nome,
+        c.email,
+        c.telefone,
+        c.cep,
+        c.endereco,
+        c.ativo,
+        c.criado_em,
+        COUNT(p.id_pedido) AS total_pedidos
+    FROM clientes c
+    LEFT JOIN pedidos p ON c.id_cliente = p.id_cliente`;
+
+const GROUP_CLIENTE = `
+    GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco,
+             c.ativo, c.criado_em`;
+
+const SELECT_AFILIADO = `
+    SELECT
+        a.id_afiliado,
+        a.empresa,
+        a.cnpj,
+        a.email,
+        a.telefone,
+        a.cidade,
+        a.estado,
+        a.ativo,
+        a.criado_em,
+        COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
+        COUNT(DISTINCT p.id_pedido) AS total_pedidos
+    FROM afiliados a
+    LEFT JOIN cacambas ca ON a.id_afiliado = ca.id_afiliado
+    LEFT JOIN pedidos p ON a.id_afiliado = p.id_afiliado`;
+
+const GROUP_AFILIADO = `
+    GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.email, a.telefone,
+             a.cidade, a.estado, a.ativo, a.criado_em`;
+
 class ClientRepository {
 
     static async buscarPedidos(page, limit, status = null, ordem = 'asc') {
@@ -34,8 +78,7 @@ class ClientRepository {
                 ON COALESCE(p.id_afiliado, ca.id_afiliado) = a.id_afiliado
             ${statusFilter}
             ORDER BY p.id_pedido ${direcao}
-            LIMIT $1
-            OFFSET $2;
+            OFFSET $2 ROWS FETCH NEXT $1 ROWS ONLY;
         `;
 
         const resultado = await pool.query(sql, params);
@@ -43,21 +86,7 @@ class ClientRepository {
     }
 
     static async buscarClientes() {
-        const sql = `
-            SELECT 
-                c.id_cliente,
-                c.nome,
-                c.email,
-                c.telefone,
-                c.cep,
-                c.endereco,
-                COUNT(p.id_pedido) AS total_pedidos
-            FROM clientes c
-            LEFT JOIN pedidos p
-                ON c.id_cliente = p.id_cliente
-            GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco
-            ORDER BY c.id_cliente;
-        `;
+        const sql = `${SELECT_CLIENTE} ${GROUP_CLIENTE} ORDER BY c.id_cliente;`;
         const resultado = await pool.query(sql);
         return resultado.rows;
     }
@@ -73,8 +102,10 @@ class ClientRepository {
                 ca.peso_max,
                 ca.preco,
                 ca.disponivel,
+                ca.id_afiliado,
                 a.empresa AS empresa_afiliado,
-                a.cidade AS cidade_afiliado
+                a.cidade AS cidade_afiliado,
+                a.estado AS estado_afiliado
             FROM cacambas ca
             JOIN afiliados a
                 ON ca.id_afiliado = a.id_afiliado
@@ -85,24 +116,7 @@ class ClientRepository {
     }
 
     static async buscarAfiliados() {
-        const sql = `
-            SELECT 
-                a.id_afiliado,
-                a.empresa,
-                a.cnpj,
-                a.telefone,
-                a.cidade,
-                a.estado,
-                COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
-                COUNT(DISTINCT p.id_pedido) AS total_pedidos
-            FROM afiliados a
-            LEFT JOIN cacambas ca
-                ON a.id_afiliado = ca.id_afiliado
-            LEFT JOIN pedidos p
-                ON a.id_afiliado = p.id_afiliado
-            GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.telefone, a.cidade, a.estado
-            ORDER BY a.id_afiliado;
-        `;
+        const sql = `${SELECT_AFILIADO} ${GROUP_AFILIADO} ORDER BY a.id_afiliado;`;
         const resultado = await pool.query(sql);
         return resultado.rows;
     }
@@ -110,14 +124,14 @@ class ClientRepository {
     static async buscarEstatisticas() {
         const sql = `
             SELECT 
-                (SELECT COUNT(*) FROM clientes)::int AS total_clientes,
-                (SELECT COUNT(*) FROM afiliados)::int AS total_afiliados,
-                (SELECT COUNT(*) FROM cacambas)::int AS total_cacambas,
-                (SELECT COUNT(*) FROM pedidos)::int AS total_pedidos,
-                (SELECT COALESCE(SUM(valor), 0) FROM pedidos)::numeric AS faturamento_total,
-                (SELECT COUNT(*) FROM pedidos WHERE status = 'concluido')::int AS pedidos_concluidos,
-                (SELECT COUNT(*) FROM pedidos WHERE status = 'pendente')::int AS pedidos_pendentes,
-                (SELECT COUNT(*) FROM pedidos WHERE status = 'entregue')::int AS pedidos_entregues;
+                (SELECT COUNT(*) FROM clientes) AS total_clientes,
+                (SELECT COUNT(*) FROM afiliados) AS total_afiliados,
+                (SELECT COUNT(*) FROM cacambas) AS total_cacambas,
+                (SELECT COUNT(*) FROM pedidos) AS total_pedidos,
+                (SELECT COALESCE(SUM(valor), 0) FROM pedidos) AS faturamento_total,
+                (SELECT COUNT(*) FROM pedidos WHERE status = 'concluido') AS pedidos_concluidos,
+                (SELECT COUNT(*) FROM pedidos WHERE status = 'pendente') AS pedidos_pendentes,
+                (SELECT COUNT(*) FROM pedidos WHERE status = 'entregue') AS pedidos_entregues;
         `;
         const resultado = await pool.query(sql);
         return resultado.rows[0];
@@ -156,22 +170,7 @@ class ClientRepository {
     }
 
     static async buscarClientePorId(id) {
-        const sql = `
-            SELECT 
-                c.id_cliente,
-                c.nome,
-                c.email,
-                c.telefone,
-                c.cep,
-                c.endereco,
-                c.ativo,
-                c.criado_em,
-                COUNT(p.id_pedido) AS total_pedidos
-            FROM clientes c
-            LEFT JOIN pedidos p ON c.id_cliente = p.id_cliente
-            WHERE c.id_cliente = $1
-            GROUP BY c.id_cliente, c.nome, c.email, c.telefone, c.cep, c.endereco, c.ativo, c.criado_em;
-        `;
+        const sql = `${SELECT_CLIENTE} WHERE c.id_cliente = $1 ${GROUP_CLIENTE};`;
         const resultado = await pool.query(sql, [id]);
         return resultado.rows[0] || null;
     }
@@ -202,34 +201,16 @@ class ClientRepository {
     }
 
     static async buscarAfiliadoPorId(id) {
-        const sql = `
-            SELECT 
-                a.id_afiliado,
-                a.empresa,
-                a.cnpj,
-                a.email,
-                a.telefone,
-                a.cidade,
-                a.estado,
-                a.ativo,
-                a.criado_em,
-                COUNT(DISTINCT ca.id_cacamba) AS total_cacambas,
-                COUNT(DISTINCT p.id_pedido) AS total_pedidos
-            FROM afiliados a
-            LEFT JOIN cacambas ca ON a.id_afiliado = ca.id_afiliado
-            LEFT JOIN pedidos p ON a.id_afiliado = p.id_afiliado
-            WHERE a.id_afiliado = $1
-            GROUP BY a.id_afiliado, a.empresa, a.cnpj, a.email, a.telefone, a.cidade, a.estado, a.ativo, a.criado_em;
-        `;
+        const sql = `${SELECT_AFILIADO} WHERE a.id_afiliado = $1 ${GROUP_AFILIADO};`;
         const resultado = await pool.query(sql, [id]);
         return resultado.rows[0] || null;
     }
 
     static async criarCacamba(dados) {
-        let idAfiliado = parseInt(dados.id_afiliado || dados.afiliadoId, 10);
+        let idAfiliado = Number.parseInt(dados.id_afiliado || dados.afiliadoId, 10);
         let afRow = null;
 
-        if (!isNaN(idAfiliado) && idAfiliado > 0) {
+        if (!Number.isNaN(idAfiliado) && idAfiliado > 0) {
             const resAf = await pool.query('SELECT id_afiliado FROM afiliados WHERE id_afiliado = $1', [idAfiliado]);
             if (resAf.rows.length) afRow = resAf.rows[0];
         }
@@ -240,7 +221,7 @@ class ClientRepository {
         }
 
         if (!afRow) {
-            const primeiroAf = await pool.query('SELECT id_afiliado FROM afiliados ORDER BY id_afiliado ASC LIMIT 1');
+            const primeiroAf = await pool.query('SELECT TOP 1 id_afiliado FROM afiliados ORDER BY id_afiliado ASC');
             idAfiliado = primeiroAf.rows[0]?.id_afiliado || 1;
         } else {
             idAfiliado = afRow.id_afiliado;
@@ -250,8 +231,9 @@ class ClientRepository {
             INSERT INTO cacambas (
                 id_afiliado, nome, tipo, capacidade, dimensoes, peso_max, preco, descricao, imagem, disponivel, criado_em
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW()
-            ) RETURNING *;
+                $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, SYSDATETIME()
+            );
+            SELECT * FROM cacambas WHERE id_cacamba = SCOPE_IDENTITY();
         `;
         const params = [
             idAfiliado,
@@ -260,7 +242,7 @@ class ClientRepository {
             dados.capacidade || '3m³',
             dados.dimensoes || '1,80 x 1,20 x 0,80m',
             dados.peso_max || '2 ton',
-            parseFloat(dados.preco || 0),
+            Number.parseFloat(dados.preco || 0),
             dados.descricao || '',
             dados.imagem || null,
             dados.disponivel !== false
@@ -279,7 +261,7 @@ class ClientRepository {
         const cidade = (dados.cidade || 'Volta Redonda').trim();
         const estado = ((dados.estado || 'RJ').trim().toUpperCase() || 'RJ').slice(0, 2);
 
-        // Se já existe afiliado com esse email no Neon, retorna o existente
+        // Se já existe afiliado com esse email no banco, retorna o existente
         const check = await pool.query('SELECT * FROM afiliados WHERE LOWER(email) = LOWER($1)', [email]);
         if (check.rows.length > 0) {
             return check.rows[0];
@@ -289,8 +271,9 @@ class ClientRepository {
             INSERT INTO afiliados (
                 empresa, cnpj, email, senha_hash, telefone, cidade, estado, ativo, criado_em
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, true, NOW()
-            ) RETURNING *;
+                $1, $2, $3, $4, $5, $6, $7, 1, SYSDATETIME()
+            );
+            SELECT * FROM afiliados WHERE id_afiliado = SCOPE_IDENTITY();
         `;
         const params = [empresa, cnpj, email, senhaHash, telefone, cidade, estado];
         const resultado = await pool.query(sql, params);
@@ -314,8 +297,9 @@ class ClientRepository {
             INSERT INTO clientes (
                 nome, email, senha_hash, cep, telefone, endereco, ativo, criado_em
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, true, NOW()
-            ) RETURNING *;
+                $1, $2, $3, $4, $5, $6, 1, SYSDATETIME()
+            );
+            SELECT * FROM clientes WHERE id_cliente = SCOPE_IDENTITY();
         `;
         const params = [nome, email, senhaHash, cep, telefone, endereco];
         const resultado = await pool.query(sql, params);
@@ -323,11 +307,11 @@ class ClientRepository {
     }
 
     static async criarPedido(dados) {
-        // 1. Resolver id_cliente garantindo existência no Neon
-        let idCliente = parseInt(dados.id_cliente || dados.clienteId, 10);
+        // 1. Resolver id_cliente garantindo existência no banco
+        let idCliente = Number.parseInt(dados.id_cliente || dados.clienteId, 10);
         let cliRow = null;
 
-        if (!isNaN(idCliente) && idCliente > 0) {
+        if (!Number.isNaN(idCliente) && idCliente > 0) {
             const resCli = await pool.query('SELECT id_cliente FROM clientes WHERE id_cliente = $1', [idCliente]);
             if (resCli.rows.length) cliRow = resCli.rows[0];
         }
@@ -352,18 +336,18 @@ class ClientRepository {
                 });
                 idCliente = cliRow.id_cliente;
             } else {
-                const primeiroCli = await pool.query('SELECT id_cliente FROM clientes ORDER BY id_cliente ASC LIMIT 1');
+                const primeiroCli = await pool.query('SELECT TOP 1 id_cliente FROM clientes ORDER BY id_cliente ASC');
                 idCliente = primeiroCli.rows[0]?.id_cliente || 1;
             }
         } else {
             idCliente = cliRow.id_cliente;
         }
 
-        // 2. Resolver id_afiliado garantindo existência no Neon
-        let idAfiliado = parseInt(dados.id_afiliado || dados.afiliadoId, 10);
+        // 2. Resolver id_afiliado garantindo existência no banco
+        let idAfiliado = Number.parseInt(dados.id_afiliado || dados.afiliadoId, 10);
         let afRow = null;
 
-        if (!isNaN(idAfiliado) && idAfiliado > 0) {
+        if (!Number.isNaN(idAfiliado) && idAfiliado > 0) {
             const resAf = await pool.query('SELECT id_afiliado FROM afiliados WHERE id_afiliado = $1', [idAfiliado]);
             if (resAf.rows.length) afRow = resAf.rows[0];
         }
@@ -379,7 +363,7 @@ class ClientRepository {
             if (resNome.rows.length) afRow = resNome.rows[0];
         }
 
-        // Se a empresa ainda não existir no Neon mas foi informada, CRIA ELA NO NEON
+        // Se a empresa ainda não existir no banco mas foi informada, CRIA ELA NO BANCO
         if (!afRow && (dados.empresa || dados.afiliadoNome || dados.nomeAfiliado)) {
             afRow = await this.criarAfiliado({
                 empresa: dados.empresa || dados.afiliadoNome || dados.nomeAfiliado,
@@ -392,11 +376,11 @@ class ClientRepository {
             idAfiliado = afRow.id_afiliado;
         }
 
-        // 3. Resolver id_cacamba garantindo existência no Neon
-        let idCacamba = parseInt(dados.id_cacamba || dados.cacambaId, 10);
+        // 3. Resolver id_cacamba garantindo existência no banco
+        let idCacamba = Number.parseInt(dados.id_cacamba || dados.cacambaId, 10);
         let cacRow = null;
 
-        if (!isNaN(idCacamba) && idCacamba > 0) {
+        if (!Number.isNaN(idCacamba) && idCacamba > 0) {
             const resCac = await pool.query('SELECT id_cacamba, id_afiliado FROM cacambas WHERE id_cacamba = $1', [idCacamba]);
             if (resCac.rows.length) cacRow = resCac.rows[0];
         }
@@ -409,11 +393,11 @@ class ClientRepository {
 
         if (!cacRow) {
             if (afRow && afRow.id_afiliado) {
-                const cacAf = await pool.query('SELECT id_cacamba, id_afiliado FROM cacambas WHERE id_afiliado = $1 LIMIT 1', [afRow.id_afiliado]);
+                const cacAf = await pool.query('SELECT TOP 1 id_cacamba, id_afiliado FROM cacambas WHERE id_afiliado = $1', [afRow.id_afiliado]);
                 if (cacAf.rows.length) cacRow = cacAf.rows[0];
             }
             if (!cacRow) {
-                const primeiraCac = await pool.query('SELECT id_cacamba, id_afiliado FROM cacambas ORDER BY id_cacamba DESC LIMIT 1');
+                const primeiraCac = await pool.query('SELECT TOP 1 id_cacamba, id_afiliado FROM cacambas ORDER BY id_cacamba DESC');
                 cacRow = primeiraCac.rows[0];
             }
             idCacamba = cacRow?.id_cacamba || 1;
@@ -425,7 +409,7 @@ class ClientRepository {
             if (cacRow && cacRow.id_afiliado) {
                 idAfiliado = cacRow.id_afiliado;
             } else {
-                const primeiroAf = await pool.query('SELECT id_afiliado FROM afiliados ORDER BY id_afiliado ASC LIMIT 1');
+                const primeiroAf = await pool.query('SELECT TOP 1 id_afiliado FROM afiliados ORDER BY id_afiliado ASC');
                 idAfiliado = primeiroAf.rows[0]?.id_afiliado || 1;
             }
         } else {
@@ -436,7 +420,7 @@ class ClientRepository {
         const dataInicio = dados.data || new Date().toLocaleDateString('sv-SE');
         const dataFim = dados.dataFim || dados.data_fim || null;
         // valor 0 => o trigger tg_pedidos_before_insert calcula com fn_calcula_valor_pedido
-        const valor = parseFloat(dados.valor || 0);
+        const valor = Number.parseFloat(dados.valor || 0);
         const status = dados.status || 'pendente';
         const endereco = dados.endereco || 'Endereço não informado';
 
@@ -444,8 +428,9 @@ class ClientRepository {
             INSERT INTO pedidos (
                 id_cliente, id_cacamba, id_afiliado, status, data, data_fim, valor, endereco, criado_em
             ) VALUES (
-                $1, $2, $3, $4, $5, $6, $7, $8, NOW()
-            ) RETURNING *;
+                $1, $2, $3, $4, $5, $6, $7, $8, SYSDATETIME()
+            );
+            SELECT * FROM pedidos WHERE id_pedido = SCOPE_IDENTITY();
         `;
         const params = [
             idCliente,

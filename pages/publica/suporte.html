@@ -106,19 +106,19 @@
     <div class="form-grid">
       <div class="form-field">
         <label><i class="fas fa-user"></i> Nome completo</label>
-        <input type="text" placeholder="Seu nome">
+        <input type="text" placeholder="Seu nome" aria-label="Seu nome">
       </div>
       <div class="form-field">
         <label><i class="fas fa-envelope"></i> E-mail</label>
-        <input type="email" placeholder="seu@email.com">
+        <input type="email" placeholder="seu@email.com" aria-label="seu@email.com">
       </div>
       <div class="form-field">
         <label><i class="fas fa-phone"></i> Telefone</label>
-        <input type="tel" placeholder="(00) 00000-0000">
+        <input type="tel" placeholder="(00) 00000-0000" aria-label="(00) 00000-0000">
       </div>
       <div class="form-field">
         <label><i class="fas fa-tag"></i> Assunto</label>
-        <select>
+        <select aria-label="Campo do formulario">
           <option>Dúvida sobre pedido</option>
           <option>Problema com entrega</option>
           <option>Cancelamento</option>
@@ -128,7 +128,7 @@
       </div>
       <div class="form-field full">
         <label><i class="fas fa-comment"></i> Mensagem</label>
-        <textarea placeholder="Descreva sua dúvida ou problema em detalhes..." rows="5"></textarea>
+        <textarea placeholder="Descreva sua dúvida ou problema em detalhes..." rows="5" aria-label="Descreva sua dúvida ou problema em detalhes..."></textarea>
       </div>
     </div>
     <button class="btn-green" onclick="enviarForm(this)">
@@ -212,15 +212,15 @@
     <div class="form-grid">
       <div class="form-field">
         <label><i class="fas fa-building"></i> Nome da Empresa</label>
-        <input type="text" placeholder="Sua empresa">
+        <input type="text" placeholder="Sua empresa" aria-label="Sua empresa">
       </div>
       <div class="form-field">
         <label><i class="fas fa-envelope"></i> E-mail</label>
-        <input type="email" placeholder="contato@empresa.com">
+        <input type="email" placeholder="contato@empresa.com" aria-label="contato@empresa.com">
       </div>
       <div class="form-field">
         <label><i class="fas fa-tag"></i> Categoria</label>
-        <select>
+        <select aria-label="Campo do formulario">
           <option>Problema técnico no portal</option>
           <option>Dúvida sobre relatórios</option>
           <option>Cadastro de caçambas</option>
@@ -231,7 +231,7 @@
       </div>
       <div class="form-field">
         <label><i class="fas fa-exclamation-circle"></i> Prioridade</label>
-        <select>
+        <select aria-label="Campo do formulario">
           <option>Normal</option>
           <option>Alta — impacta operação</option>
           <option>Urgente — sistema fora do ar</option>
@@ -239,7 +239,7 @@
       </div>
       <div class="form-field full">
         <label><i class="fas fa-comment"></i> Descrição</label>
-        <textarea placeholder="Descreva o problema ou dúvida com o máximo de detalhes..." rows="5"></textarea>
+        <textarea placeholder="Descreva o problema ou dúvida com o máximo de detalhes..." rows="5" aria-label="Descreva o problema ou dúvida com o máximo de detalhes..."></textarea>
       </div>
     </div>
     <button class="btn-green" onclick="enviarForm(this)">
