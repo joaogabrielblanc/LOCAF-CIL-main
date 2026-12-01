@@ -107,6 +107,10 @@ router.get('/export', (req, res) => {
 const PESSOAS = {
   clientes: {
     rotulo: 'Cliente',
+    // concordancia escrita por extenso: "Empresa atualizada", nao "atualizado"
+    msgAtualizado: 'Cliente atualizado',
+    msgExcluido: 'Cliente excluído',
+    msgDesativado: 'Cliente desativado',
     tabela: 'clientes',
     chave: 'id_cliente',
     procDesativar: 'dbo.sp_desativar_cliente',
@@ -116,6 +120,9 @@ const PESSOAS = {
   },
   afiliados: {
     rotulo: 'Empresa',
+    msgAtualizado: 'Empresa atualizada',
+    msgExcluido: 'Empresa excluída',
+    msgDesativado: 'Empresa desativada',
     tabela: 'afiliados',
     chave: 'id_afiliado',
     procDesativar: 'dbo.sp_desativar_afiliado',
@@ -182,7 +189,7 @@ for (const [caminho, cfg] of Object.entries(PESSOAS)) {
       const dado = await atualizarPessoa(cfg, req.params.id, req.body || {});
       return res.json({
         sucesso: true,
-        mensagem: `${cfg.rotulo} atualizado no banco.`,
+        mensagem: `${cfg.msgAtualizado} no banco.`,
         dado, origem: 'Azure SQL'
       });
     } catch (e) {
@@ -197,7 +204,7 @@ for (const [caminho, cfg] of Object.entries(PESSOAS)) {
     try {
       const pool = require('../database/connection');
       await pool.query(`DELETE FROM ${cfg.tabela} WHERE ${cfg.chave} = $1`, [req.params.id]);
-      return res.json({ sucesso: true, mensagem: `${cfg.rotulo} excluído.`, origem: 'Azure SQL' });
+      return res.json({ sucesso: true, mensagem: `${cfg.msgExcluido}.`, origem: 'Azure SQL' });
     } catch (e) {
       console.warn(`[ADMIN DELETE ${cfg.tabela}] bloqueado pelo banco:`, e.message);
       return res.status(409).json({ sucesso: false, ...erroDoBanco(e) });
@@ -216,7 +223,7 @@ for (const [caminho, cfg] of Object.entries(PESSOAS)) {
       const r = await pool.chamarProcedimento(cfg.procDesativar, entradas);
       return res.json({
         sucesso: true,
-        mensagem: `${cfg.rotulo} desativado por ${cfg.procDesativar.replace('dbo.', '')}.`,
+        mensagem: `${cfg.msgDesativado} por ${cfg.procDesativar.replace('dbo.', '')}.`,
         avisos: r.avisos || [],
         origem: 'Azure SQL'
       });
