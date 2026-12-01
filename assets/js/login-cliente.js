@@ -1,6 +1,6 @@
 // login-cliente.js — autenticação via localStorage (DB) + validação
 
-(async function () {
+void (async function () {
   await DBReady;
   const s = DB.getSession();
   if (s && s.tipo === 'cliente') location.href = 'dashboard.html';

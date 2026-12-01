@@ -26,7 +26,144 @@ const STATUS_LABEL = {
   'a-caminho':'A caminho',
   entregue:  'Entregue',
   recolhida: 'Recolhida',
-  concluido: 'Concluído'
+  concluido: 'Concluído',
+  cancelado: 'Cancelado'
+};
+
+// ── CAMADA DE DADOS ───────────────────────────────────
+// Le do Azure SQL pela API. Mantem o mesmo formato que o
+// painel ja esperava, com fallback para localStorage.
+const Dados = {
+  fonte: 'API Azure SQL',
+
+  // Os metodos bd2* do ApiService devolvem o envelope { ok, status, data }
+  // enquanto os demais devolvem o corpo direto. Isso normaliza os dois.
+  _corpo(r) {
+    if (r && typeof r === 'object' && 'ok' in r && 'data' in r) return r.data || {};
+    return r || {};
+  },
+
+  // Datas do banco vem como DATE em UTC. Formatar pelo fuso local
+  // jogaria o dia para tras (01/08 virava 31/07), por isso usa UTC.
+  _dataBR(valor) {
+    if (!valor) return '—';
+    const d = new Date(valor);
+    if (Number.isNaN(d.getTime())) return String(valor);
+    const dia = String(d.getUTCDate()).padStart(2, '0');
+    const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+    return `${dia}/${mes}/${d.getUTCFullYear()}`;
+  },
+
+  _chaveMes(valor) {
+    if (!valor) return '';
+    const d = new Date(valor);
+    if (Number.isNaN(d.getTime())) return String(valor).substring(0, 7);
+    return d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0');
+  },
+
+  _pedidoDaApi(p) {
+    return {
+      id: String(p.id_pedido),
+      id_pedido: p.id_pedido,
+      status: p.status,
+      data: Dados._dataBR(p.data_inicio),
+      dataFim: p.data_fim ? Dados._dataBR(p.data_fim) : '',
+      _mes: Dados._chaveMes(p.data_inicio),
+      valor: Number.parseFloat(p.valor || 0),
+      cacambaNome: p.cacamba || '-',
+      tipo: p.tipo_cacamba || 'obra',
+      cliente: p.cliente || '',
+      endereco: p.endereco || '',
+      emAtraso: p.em_atraso === 1 || p.em_atraso === true
+    };
+  },
+
+  async pedidos() {
+    if (window.ApiService) {
+      try {
+        const r = Dados._corpo(await ApiService.bd2Pedidos({ id_afiliado: sess.id, limit: 100 }));
+        if (r.sucesso && Array.isArray(r.dados)) {
+          this.fonte = 'API Azure SQL';
+          return r.dados.map(Dados._pedidoDaApi);
+        }
+      } catch (e) {
+        console.warn('[API] falha ao buscar pedidos do afiliado:', e);
+      }
+    }
+    this.fonte = 'localStorage (API fora do ar)';
+    const cMap = {};
+    DB.getCacambas().forEach(c => (cMap[c.id] = c));
+    return DB.getPedidos({ afiliadoId: sess.id }).map(p => {
+      const c = cMap[p.cacambaId] || {};
+      return { id: String(p.id), id_pedido: p.id_pedido, status: p.status,
+               data: p.data, dataFim: p.dataFim || '', _mes: (p.data || '').substring(0, 7),
+               valor: Number(p.valor || 0), cacambaNome: c.nome || '-', tipo: c.tipo || 'obra',
+               cliente: p.clienteNome || '', endereco: p.endereco || '', emAtraso: false };
+    });
+  },
+
+  async cacambas() {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.getCacambasDoAfiliado(sess.id);
+        if (r && r.sucesso && Array.isArray(r.cacambas)) {
+          this.fonte = 'API Azure SQL';
+          return r.cacambas.map(c => ({
+            id: String(c.id_cacamba),
+            nome: c.nome || 'Caçamba',
+            tipo: c.tipo || 'obra',
+            capacidade: c.capacidade || '',
+            dimensoes: c.dimensoes || '',
+            peso_max: c.peso_max || '',
+            preco: Number.parseFloat(c.preco || 0),
+            disponivel: c.disponivel !== false && c.disponivel !== 0,
+            descricao: c.descricao || '',
+            imagem: c.imagem || ''
+          }));
+        }
+      } catch (e) {
+        console.warn('[API] falha ao buscar cacambas do afiliado:', e);
+      }
+    }
+    this.fonte = 'localStorage (API fora do ar)';
+    return DB.getCacambas({ afiliadoId: sess.id }).map(c => ({ ...c, id: String(c.id), preco: Number(c.preco || 0) }));
+  },
+
+  async cobertura() {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.getCoberturaAfiliado(sess.id);
+        if (r && r.sucesso && Array.isArray(r.cobertura)) return r.cobertura;
+      } catch (e) {
+        console.warn('[API] falha ao buscar cobertura:', e);
+      }
+    }
+    return DB.getCobertura(sess.id);
+  },
+
+  // Mesmo formato de DB.getRelatorio, montado com dados do banco
+  async relatorio() {
+    const [pedidos, cacambas] = await Promise.all([this.pedidos(), this.cacambas()]);
+    const meses = {}, statusCount = {};
+    pedidos.forEach(p => {
+      const m = p._mes;
+      if (m) {
+        if (!meses[m]) meses[m] = { receita: 0, pedidos: 0 };
+        if (p.status !== 'cancelado') meses[m].receita += p.valor;
+        meses[m].pedidos++;
+      }
+      statusCount[p.status] = (statusCount[p.status] || 0) + 1;
+    });
+    return {
+      totalReceita:     pedidos.filter(p => p.status !== 'cancelado').reduce((s, p) => s + p.valor, 0),
+      totalPedidos:     pedidos.length,
+      pedidosAtivos:    pedidos.filter(p => ['a-caminho', 'entregue'].includes(p.status)).length,
+      pedidosPendentes: pedidos.filter(p => p.status === 'pendente').length,
+      cacambasAtivas:   cacambas.filter(c => c.disponivel).length,
+      totalCacambas:    cacambas.length,
+      mensais: meses, statusCount
+    };
+  }
 };
 
 // ── Toast ──────────────────────────────────────────────
@@ -49,17 +186,17 @@ function showPage(id, btn) {
   document.querySelectorAll('.nav-item').forEach(b => b.classList.remove('active'));
   document.getElementById('page-' + id).classList.add('active');
   if (btn) btn.classList.add('active');
-  if (id === 'overview')  renderOverview();
-  if (id === 'pedidos')   renderPedidos();
-  if (id === 'relatorio') renderRelatorio();
-  if (id === 'cacambas')  renderCacambas();
-  if (id === 'cobertura') renderCobertura();
+  if (id === 'overview')  void renderOverview();
+  if (id === 'pedidos')   void renderPedidos();
+  if (id === 'relatorio') void renderRelatorio();
+  if (id === 'cacambas')  void renderCacambas();
+  if (id === 'cobertura') void renderCobertura();
 }
 
 // ── VISÃO GERAL ────────────────────────────────────────
 let chR, chS;
-function renderOverview() {
-  const rel = DB.getRelatorio(sess.id);
+async function renderOverview() {
+  const rel = await Dados.relatorio();
   document.getElementById('statsGrid').innerHTML = `
     <div class="stat-card"><div class="stat-icon si-green"><i class="fas fa-dollar-sign"></i></div><div class="stat-info"><div class="s-lbl">Receita Total</div><div class="s-val">R$ ${rel.totalReceita.toLocaleString('pt-BR')}</div></div></div>
     <div class="stat-card"><div class="stat-icon si-blue"><i class="fas fa-clipboard-list"></i></div><div class="stat-info"><div class="s-lbl">Pedidos</div><div class="s-val">${rel.totalPedidos}</div></div></div>
@@ -88,50 +225,82 @@ function renderOverview() {
 }
 
 // ── PEDIDOS ────────────────────────────────────────────
-function renderPedidos() {
-  const filtro = document.getElementById('filtroStatus').value;
-  let pedidos  = DB.getPedidos({ afiliadoId: sess.id });
-  if (filtro) pedidos = pedidos.filter(p => p.status === filtro);
-  const cMap = {};
-  DB.getCacambas().forEach(c => (cMap[c.id] = c));
+async function renderPedidos() {
+  const tbody = document.getElementById('tbodyPedidos');
+  tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;padding:28px;color:#bbb;"><i class="fas fa-spinner fa-spin"></i> Carregando pedidos do banco...</td></tr>';
 
-  document.getElementById('tbodyPedidos').innerHTML = pedidos.length
+  const filtro = document.getElementById('filtroStatus').value;
+  let pedidos  = await Dados.pedidos();
+  if (filtro) pedidos = pedidos.filter(p => p.status === filtro);
+
+  tbody.innerHTML = pedidos.length
     ? pedidos.map((p, idx) => {
-        const c = cMap[p.cacambaId] || {};
-        const numId = p.id_pedido || (p.id && !isNaN(p.id) ? p.id : (idx + 1));
+        const numId = p.id_pedido || (p.id && !Number.isNaN(Number(p.id)) ? p.id : (idx + 1));
         const numExibicao = String(numId).padStart(3, '0');
-        // Select de status com classes dinâmicas
+        // Cancelado nao entra no fluxo editavel do select
+        const cancelado = p.status === 'cancelado';
         const opts = [...STATUS_FLOW, 'concluido'].map(s =>
           `<option value="${s}" ${p.status === s ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`
         ).join('');
+        const celulaStatus = cancelado
+          ? `<span class="status-select cancelado" style="display:inline-block;padding:6px 10px;">Cancelado</span>`
+          : `<select class="status-select ${p.status}" data-id="${p.id}" onchange="void alterarStatus(this)">${opts}</select>`;
         return `<tr>
           <td><b style="font-family:monospace;font-size:12px;">#${numExibicao}</b></td>
-          <td><i class="fas ${ICONS[c.tipo]||'fa-dumpster'}" style="color:#2d5a3d;margin-right:5px;"></i>${c.nome || '-'}</td>
-          <td>${p.data}${p.dataFim ? ' → ' + p.dataFim : ''}</td>
+          <td><i class="fas ${ICONS[p.tipo]||'fa-dumpster'}" style="color:#2d5a3d;margin-right:5px;"></i>${p.cacambaNome}${p.cliente ? '<div style="font-size:11px;color:#888;">' + p.cliente + '</div>' : ''}</td>
+          <td>${p.data}${p.dataFim ? ' → ' + p.dataFim : ''}${p.emAtraso ? '<div style="font-size:11px;color:#c0392b;font-weight:700;"><i class="fas fa-triangle-exclamation"></i> em atraso</div>' : ''}</td>
           <td style="font-size:12px;color:#555;">${p.endereco || '-'}</td>
           <td><b>R$ ${p.valor.toLocaleString('pt-BR')}</b></td>
-          <td>
-            <select class="status-select ${p.status}" data-id="${p.id}" onchange="alterarStatus(this)">
-              ${opts}
-            </select>
-          </td>
+          <td>${celulaStatus}</td>
         </tr>`;
       }).join('')
     : '<tr><td colspan="6" style="text-align:center;padding:28px;color:#bbb;">Nenhum pedido encontrado.</td></tr>';
 }
 
 // ── ALTERAR STATUS DO PEDIDO ───────────────────────────
-function alterarStatus(sel) {
+async function alterarStatus(sel) {
   const id         = sel.dataset.id;
   const novoStatus = sel.value;
+  const anterior   = sel.className.replace('status-select ', '').trim();
 
-  // Atualiza via camada DB (localStorage) — "recolhida" vira "concluido"
-  const pedido = DB.atualizarStatusPedido(id, novoStatus);
-  if (!pedido) return;
+  // O banco nao tem "recolhida": o fluxo encerra em "concluido"
+  const statusBanco = novoStatus === 'recolhida' ? 'concluido' : novoStatus;
 
+  sel.disabled = true;
+  let aplicado = null;
+  let avisos = [];
+
+  if (window.ApiService) {
+    try {
+      // sp_atualizar_status_pedido + trigger de historico
+      const r = Dados._corpo(await ApiService.bd2AtualizarStatus(id, statusBanco));
+      if (r.sucesso) {
+        aplicado = r.dado ? r.dado.status : statusBanco;
+        avisos   = Array.isArray(r.avisos) ? r.avisos : [];
+      } else if (r.erro) {
+        sel.disabled = false;
+        sel.value = anterior;
+        sel.className = `status-select ${anterior}`;
+        toast('Não foi possível mudar o status: ' + r.erro, 4200);
+        return;
+      }
+    } catch (e) {
+      console.warn('[API] falha ao atualizar status:', e);
+    }
+  }
+
+  if (!aplicado) {
+    // Fallback local
+    const pedido = DB.atualizarStatusPedido(id, novoStatus);
+    sel.disabled = false;
+    if (!pedido) { sel.value = anterior; sel.className = `status-select ${anterior}`; return; }
+    aplicado = pedido.status;
+  }
+
+  sel.disabled = false;
   // Atualizar visual do select
-  sel.value     = pedido.status;
-  sel.className = `status-select ${pedido.status}`;
+  sel.value     = aplicado;
+  sel.className = `status-select ${aplicado}`;
 
   const msgs = {
     'a-caminho': '🚚 Pedido marcado como "A caminho"!',
@@ -140,18 +309,24 @@ function alterarStatus(sel) {
     concluido:   '✔ Pedido concluído!',
     pendente:    '⏳ Pedido voltou para pendente.'
   };
-  toast(msgs[novoStatus] || '✅ Status atualizado!');
+
+  // Aviso do trigger tem prioridade sobre a mensagem padrao
+  if (avisos.length) {
+    toast(avisos[0], 4200);
+  } else {
+    toast(msgs[novoStatus] || '✅ Status atualizado!');
+  }
 
   // Atualizar overview se estiver visível
   if (document.getElementById('page-overview').classList.contains('active')) {
-    renderOverview();
+    void renderOverview();
   }
 }
 
 // ── RELATÓRIO ──────────────────────────────────────────
 let chP, chA;
-function renderRelatorio() {
-  const rel = DB.getRelatorio(sess.id);
+async function renderRelatorio() {
+  const rel = await Dados.relatorio();
   const tm  = rel.totalPedidos > 0 ? Math.round(rel.totalReceita / rel.totalPedidos) : 0;
 
   document.getElementById('relStats').innerHTML = `
@@ -191,9 +366,10 @@ function renderRelatorio() {
 }
 
 // ── CAÇAMBAS ───────────────────────────────────────────
-function renderCacambas() {
-  const lista = DB.getCacambas({ afiliadoId: sess.id });
-  const cob   = DB.getCobertura(sess.id);
+async function renderCacambas() {
+  const grid = document.getElementById('cacambaGrid');
+  grid.innerHTML = '<div class="empty-g"><i class="fas fa-spinner fa-spin" style="color:#2d5a3d;"></i>Carregando caçambas do banco...</div>';
+  const [lista, cob] = await Promise.all([Dados.cacambas(), Dados.cobertura()]);
 
   document.getElementById('alertaCobCacamba').style.display = cob.length ? 'none' : 'inline-flex';
 
@@ -223,9 +399,9 @@ function renderCacambas() {
             <div class="cc-preco">R$ ${(c.preco||0).toLocaleString('pt-BR')}<span>/semana</span></div>
           </div>
           <div class="cc-actions">
-            <button class="btn-sm btn-edit" onclick="abrirModal('${c.id}')"><i class="fas fa-edit"></i> Editar</button>
-            <button class="btn-sm btn-tog"  onclick="toggleDisp('${c.id}')">${c.disponivel ? '<i class="fas fa-pause"></i> Pausar' : '<i class="fas fa-play"></i> Ativar'}</button>
-            <button class="btn-sm btn-del"  onclick="delCacamba('${c.id}')"><i class="fas fa-trash"></i></button>
+            <button class="btn-sm btn-edit" onclick="void abrirModal('${c.id}')"><i class="fas fa-edit"></i> Editar</button>
+            <button class="btn-sm btn-tog"  onclick="void toggleDisp('${c.id}')">${c.disponivel ? '<i class="fas fa-pause"></i> Pausar' : '<i class="fas fa-play"></i> Ativar'}</button>
+            <button class="btn-sm btn-del"  onclick="void delCacamba('${c.id}')"><i class="fas fa-trash"></i></button>
           </div>
         </div>
       </div>`)
@@ -234,12 +410,15 @@ function renderCacambas() {
 }
 
 // ── MODAL CAÇAMBA ──────────────────────────────────────
-function abrirModal(id) {
+async function abrirModal(id) {
   document.getElementById('modalTitulo').textContent = id ? 'Editar Caçamba' : 'Nova Caçamba';
   document.getElementById('editId').value = id || '';
 
   if (id) {
-    const c = DB.getCacambaById(id);
+    const lista = await Dados.cacambas();
+    const c = lista.find(x => String(x.id) === String(id))
+      || (typeof DB !== 'undefined' ? DB.getCacambaById(id) : null);
+    if (!c) { toast('Caçamba não encontrada.'); return; }
     document.getElementById('fNome').value  = c.nome || '';
     document.getElementById('fTipo').value  = c.tipo || 'obra';
     document.getElementById('fCap').value   = c.capacidade || '';
@@ -255,7 +434,7 @@ function abrirModal(id) {
     document.getElementById('fDisp').checked = true;
   }
 
-  const cob = DB.getCobertura(sess.id);
+  const cob = await Dados.cobertura();
   document.getElementById('cobAlerta').style.display = cob.length ? 'none' : 'block';
   document.getElementById('cobInfo').style.display   = cob.length ? 'block' : 'none';
   if (cob.length) {
@@ -275,7 +454,7 @@ document.getElementById('modalCacamba').addEventListener('click', e => {
 async function salvarCacamba() {
   const id    = document.getElementById('editId').value;
   const nome  = document.getElementById('fNome').value.trim();
-  const preco = parseFloat(document.getElementById('fPreco').value);
+  const preco = Number.parseFloat(document.getElementById('fPreco').value);
   if (!nome)          { alert('Informe o nome da caçamba.'); return; }
   if (!preco || preco <= 0) { alert('Informe um preço válido.'); return; }
 
@@ -295,45 +474,87 @@ async function salvarCacamba() {
     disponivel: document.getElementById('fDisp').checked
   };
 
-  // 1. Salvar no banco de dados Neon (PostgreSQL)
+  // 1. Gravar no Azure SQL: PUT quando esta editando, POST quando e nova
+  let gravou = false;
+  let erro   = null;
   if (window.ApiService) {
     try {
-      const resApi = await ApiService.criarCacamba(dados);
+      const resApi = id
+        ? await ApiService.atualizarCacamba(id, dados)
+        : await ApiService.criarCacamba(dados);
       if (resApi && resApi.sucesso) {
-        console.log('[API Neon] Caçamba inserida no PostgreSQL:', resApi.dado || resApi.cacamba);
+        gravou = true;
+      } else if (resApi && resApi.erro) {
+        erro = resApi.erro;
       }
     } catch (errApi) {
-      console.warn('[API Neon] Falha ao enviar caçamba:', errApi);
+      console.warn('[API] falha ao salvar cacamba:', errApi);
+      erro = errApi.message;
     }
   }
 
-  // 2. Atualizar estado local
-  dados._neonSynced = true;
-  DB.salvarCacamba(dados);
+  if (!gravou) {
+    toast('Não foi possível salvar no banco' + (erro ? ': ' + erro : '.'), 4500);
+    return;
+  }
 
   fecharModal();
-  renderCacambas();
-  toast('✅ Caçamba salva no banco de dados (Neon)!');
+  await renderCacambas();
+  toast(id ? '✅ Caçamba atualizada no banco!' : '✅ Caçamba cadastrada no banco!');
 }
 
-function toggleDisp(id) {
-  const c = DB.getCacambaById(id); if (!c) return;
-  c.disponivel = !c.disponivel;
-  DB.salvarCacamba(c);
-  renderCacambas();
-  toast(c.disponivel ? '✅ Caçamba ativada!' : '⏸ Caçamba pausada.');
+async function toggleDisp(id) {
+  const lista = await Dados.cacambas();
+  const c = lista.find(x => String(x.id) === String(id));
+  if (!c) { toast('Caçamba não encontrada.'); return; }
+  const novo = !c.disponivel;
+
+  if (window.ApiService) {
+    try {
+      const r = await ApiService.atualizarCacamba(id, { disponivel: novo });
+      if (r && r.sucesso) {
+        await renderCacambas();
+        toast(novo ? '✅ Caçamba ativada no banco!' : '⏸ Caçamba pausada no banco.');
+        return;
+      }
+      if (r && r.erro) { toast('Não foi possível alterar: ' + r.erro, 4200); return; }
+    } catch (e) {
+      console.warn('[API] falha ao alternar disponibilidade:', e);
+    }
+  }
+
+  // Fallback local
+  const cl = DB.getCacambaById(id);
+  if (cl) { cl.disponivel = novo; DB.salvarCacamba(cl); }
+  await renderCacambas();
+  toast(novo ? '✅ Caçamba ativada!' : '⏸ Caçamba pausada.');
 }
 
-function delCacamba(id) {
+async function delCacamba(id) {
   if (!confirm('Remover esta caçamba?')) return;
+
+  if (window.ApiService) {
+    try {
+      const r = await ApiService.removerCacamba(id);
+      if (r && r.sucesso) {
+        await renderCacambas();
+        toast('🗑 Caçamba removida do banco.');
+        return;
+      }
+      if (r && r.erro) { toast(r.erro, 5000); return; }
+    } catch (e) {
+      console.warn('[API] falha ao remover cacamba:', e);
+    }
+  }
+
   DB.deletarCacamba(id);
-  renderCacambas();
+  await renderCacambas();
   toast('🗑 Caçamba removida.');
 }
 
 // ── COBERTURA (Área de Entrega) ────────────────────────
-function renderCobertura() {
-  const cob = DB.getCobertura(sess.id);
+async function renderCobertura() {
+  const cob = await Dados.cobertura();
   document.getElementById('covList').innerHTML = cob.length
     ? cob.map((c, i) => `
       <div class="cov-item">
@@ -342,38 +563,75 @@ function renderCobertura() {
           <div class="cov-cidade">${c.cidade}${c.estado ? ' — ' + c.estado : ''}${c.bairro ? ' · ' + c.bairro : ''}</div>
           <div class="cov-detalhe">${c.cep_inicio && c.cep_fim ? `Faixa de CEP: ${c.cep_inicio} até ${c.cep_fim}` : 'Cobertura por cidade/estado'}</div>
         </div>
-        <button class="btn-rem" onclick="remCob(${i})"><i class="fas fa-trash"></i> Remover</button>
+        <button class="btn-rem" onclick="void remCob(${i})"><i class="fas fa-trash"></i> Remover</button>
       </div>`)
     .join('')
     : `<div class="empty"><i class="fas fa-map"></i>Nenhuma região cadastrada ainda.</div>`;
 }
 
-function addCobertura() {
+async function addCobertura() {
   const cidade = document.getElementById('covCidade').value.trim();
   const estado = document.getElementById('covEstado').value.trim().toUpperCase();
   const bairro = document.getElementById('covBairro').value.trim();
   const ini    = document.getElementById('covIni').value.trim();
   const fim    = document.getElementById('covFim').value.trim();
   if (!cidade || !estado) { alert('Cidade e Estado são obrigatórios.'); return; }
-  const cob = DB.getCobertura(sess.id);
-  if (cob.some(c => c.cidade.toLowerCase() === cidade.toLowerCase() && c.estado.toLowerCase() === estado.toLowerCase() && (c.bairro||'') === bairro)) {
+
+  const cob = await Dados.cobertura();
+  if (cob.some(c => (c.cidade||'').toLowerCase() === cidade.toLowerCase()
+                 && (c.estado||'').toLowerCase() === estado.toLowerCase()
+                 && (c.bairro || '') === bairro)) {
     alert('Esta região já está cadastrada.'); return;
   }
-  cob.push({ cidade, estado, bairro, cep_inicio: ini, cep_fim: fim });
-  DB.salvarCobertura(sess.id, cob);
+
+  const regiao = { cidade, estado, bairro, cep_inicio: ini, cep_fim: fim };
+  let gravou = false;
+  if (window.ApiService) {
+    try {
+      const r = await ApiService.addCoberturaAfiliado(sess.id, regiao);
+      gravou = !!(r && r.sucesso);
+      if (r && !r.sucesso && r.erro) { toast(r.erro, 4200); return; }
+    } catch (e) {
+      console.warn('[API] falha ao gravar cobertura:', e);
+    }
+  }
+  if (!gravou) {
+    const local = DB.getCobertura(sess.id);
+    local.push(regiao);
+    DB.salvarCobertura(sess.id, local);
+  }
+
   ['covCidade','covEstado','covBairro','covIni','covFim','cepLookup'].forEach(id => document.getElementById(id).value = '');
   document.getElementById('lkRes').textContent = '';
   document.getElementById('lkRes').className   = 'lk-res';
-  renderCobertura();
-  toast('✅ Região adicionada!');
+  await renderCobertura();
+  toast(gravou ? '✅ Região gravada no banco!' : '✅ Região adicionada!');
 }
 
-function remCob(i) {
-  const cob = DB.getCobertura(sess.id);
-  cob.splice(i, 1);
-  DB.salvarCobertura(sess.id, cob);
-  renderCobertura();
-  toast('🗑 Região removida.');
+async function remCob(i) {
+  const cob = await Dados.cobertura();
+  const alvo = cob[i];
+  let removeu = false;
+
+  if (window.ApiService && alvo) {
+    try {
+      // No banco a remocao e pelo id_cobertura; no mock, pelo indice
+      const chave = alvo.id_cobertura !== undefined ? alvo.id_cobertura : i;
+      const r = await ApiService.delCoberturaAfiliado(sess.id, chave);
+      removeu = !!(r && r.sucesso);
+      if (r && !r.sucesso && r.erro) { toast(r.erro, 4200); return; }
+    } catch (e) {
+      console.warn('[API] falha ao remover cobertura:', e);
+    }
+  }
+  if (!removeu) {
+    const local = DB.getCobertura(sess.id);
+    local.splice(i, 1);
+    DB.salvarCobertura(sess.id, local);
+  }
+
+  await renderCobertura();
+  toast(removeu ? '🗑 Região removida do banco.' : '🗑 Região removida.');
 }
 
 // ── VIACEP ─────────────────────────────────────────────
@@ -407,4 +665,4 @@ async function lookupCep() {
 }
 
 // ── INIT ───────────────────────────────────────────────
-renderOverview();
+void renderOverview();

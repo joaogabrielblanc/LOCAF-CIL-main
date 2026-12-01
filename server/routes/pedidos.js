@@ -65,7 +65,7 @@ router.post('/', exigirTipo('cliente'), regras.pedido, checarErros, (req, res) =
     afiliadoId: cacamba.afiliadoId,
     status:     'pendente',
     data, dataFim: dataFim || null,
-    valor:      parseFloat(valor),
+    valor:      Number.parseFloat(valor),
     endereco
   });
 

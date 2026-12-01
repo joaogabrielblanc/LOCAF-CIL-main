@@ -48,8 +48,8 @@
         <h3><i class="fas fa-map-marker-alt" style="margin-right:8px;"></i>Buscar caçambas perto de você</h3>
         <p>Digite seu CEP e veja as opções disponíveis na sua região agora mesmo.</p>
         <div class="cep-row">
-          <input type="text" id="cepVisao" placeholder="00000-000" maxlength="9">
-          <button class="btn-buscar" onclick="buscarDaVisao()"><i class="fas fa-search"></i> Buscar</button>
+          <input type="text" id="cepVisao" placeholder="00000-000" maxlength="9" aria-label="00000-000">
+          <button class="btn-buscar" onclick="void buscarDaVisao()"><i class="fas fa-search"></i> Buscar</button>
         </div>
       </div>
     </div>
@@ -61,7 +61,7 @@
       <div class="box">
         <div class="box-hd">
           <h3><i class="fas fa-clipboard-list"></i> Todos os Pedidos</h3>
-          <select class="sel-filtro" id="filtroPedido" onchange="renderPedidosFull()">
+          <select class="sel-filtro" id="filtroPedido" onchange="void renderPedidosFull()" aria-label="Filtro pedido">
             <option value="">Todos</option>
             <option value="pendente">Pendente</option>
             <option value="a-caminho">A caminho</option>
@@ -82,8 +82,8 @@
         <h3><i class="fas fa-search-location" style="margin-right:8px;"></i>Encontre caçambas disponíveis</h3>
         <p>Localizamos as caçambas mais próximas do seu endereço via CEP.</p>
         <div class="cep-row">
-          <input type="text" id="cepBusca" placeholder="00000-000" maxlength="9">
-          <button class="btn-buscar" onclick="buscarCacambas()"><i class="fas fa-search"></i> Buscar</button>
+          <input type="text" id="cepBusca" placeholder="00000-000" maxlength="9" aria-label="00000-000">
+          <button class="btn-buscar" onclick="void buscarCacambas()"><i class="fas fa-search"></i> Buscar</button>
         </div>
       </div>
 
@@ -111,15 +111,15 @@
     <h3><i class="fas fa-dumpster" style="color:var(--green);margin-right:8px;"></i>Confirmar Aluguel</h3>
     <div class="resumo-box" id="resumoModal"></div>
     <div class="mfield">
-      <label>Endereço de entrega</label>
+      <label for="enderecoEntrega">Endereço de entrega</label>
       <input type="text" id="enderecoEntrega" placeholder="Rua, número, bairro, cidade" class="no-icon">
     </div>
     <div class="mfield">
-      <label>Data de início</label>
+      <label for="dataInicio">Data de início</label>
       <input type="date" id="dataInicio" class="no-icon">
     </div>
     <div class="mfield">
-      <label>Período</label>
+      <label for="periodoAluguel">Período</label>
       <select id="periodoAluguel" class="no-icon">
         <option value="7">7 dias (1 semana)</option>
         <option value="14">14 dias (2 semanas)</option>
@@ -128,7 +128,7 @@
     </div>
     <div class="modal-actions">
       <button class="btn-cancelar" onclick="fecharModal()">Cancelar</button>
-      <button class="btn-confirmar" onclick="confirmarPedido()"><i class="fas fa-check"></i> Confirmar Pedido</button>
+      <button class="btn-confirmar" id="btnConfirmar" onclick="void confirmarPedido()"><i class="fas fa-check"></i> Confirmar Pedido</button>
     </div>
     <div class="success-msg" id="successMsg"><i class="fas fa-check-circle"></i> Pedido realizado com sucesso!</div>
   </div>

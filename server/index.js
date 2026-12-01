@@ -101,7 +101,7 @@ app.use('/api', rateLimit({
 
 app.get('/api/teste-banco', async (req, res) => {
   try {
-    const resultado = await pool.query('SELECT NOW()');
+    const resultado = await pool.query('SELECT SYSDATETIME() AS agora');
 
     res.json({
       sucesso: true,
@@ -132,10 +132,10 @@ app.use(express.static(path.join(__dirname, '..')));
 // ROTAS DA API
 // =====================================================
 
-// Camada BD2: funções, views, procedures e triggers do PostgreSQL (DBE2)
+// Camada BD2: funções, views, procedures e triggers do Azure SQL (DBE2)
 app.use('/api/bd2', require('./routes/bd2Routes'));
 
-// Rotas do PostgreSQL Neon (Consultas complexas, Estatísticas e CRUD direto)
+// Rotas do Azure SQL (Consultas complexas, Estatísticas e CRUD direto)
 app.use('/api', require('./routes/clientRoutes'));
 
 app.use('/api/auth', require('./routes/auth'));
@@ -217,7 +217,7 @@ app.get('/api', (req, res) => {
         'GET /api/afiliados/consulta': 'Listagem de empresas com total_cacambas e total_pedidos (GROUP BY)',
         'GET /api/cacambas/consulta': 'Listagem de caçambas com dados da empresa afiliada',
         'GET /api/estatisticas/consulta': 'Relatório geral com subconsultas e somatório de faturamento',
-        'GET /api/teste-banco': 'Status da conexão com PostgreSQL Neon'
+        'GET /api/teste-banco': 'Status da conexão com Azure SQL'
       },
 
       auth: {
@@ -321,4 +321,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = app;
+module.exports = app;

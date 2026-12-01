@@ -1,6 +1,6 @@
 // server/routes/bd2Routes.js
 // Rotas da camada BD2 (montadas em /api/bd2).
-// Leituras sao publicas, como as demais rotas /consulta do Neon.
+// Leituras sao publicas, como as demais rotas /consulta do Azure SQL.
 // Operacoes em lote sobre afiliados exigem token de admin.
 
 const express = require('express');

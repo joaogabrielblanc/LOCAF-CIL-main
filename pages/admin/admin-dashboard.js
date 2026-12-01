@@ -27,17 +27,17 @@ async function atualizarStatusApi() {
     const st = await AdminAPI.checkStatus();
     if (st.online && st.bancoConectado) {
       pill.className = 'api-status-pill online';
-      txt.textContent = 'PostgreSQL: Online';
+      txt.textContent = 'Banco conectado';
     } else if (st.online) {
       pill.className = 'api-status-pill warn';
-      txt.textContent = 'API Online (Sem DB)';
+      txt.textContent = 'API online, banco fora do ar';
     } else {
       pill.className = 'api-status-pill offline';
-      txt.textContent = 'Modo LocalStorage';
+      txt.textContent = 'Banco desconectado';
     }
   } catch {
     pill.className = 'api-status-pill offline';
-    txt.textContent = 'Modo LocalStorage';
+    txt.textContent = 'Banco desconectado';
   }
 }
 
@@ -58,12 +58,12 @@ function nav(btn) {
   const targetPage = document.getElementById('page-' + id);
   if (targetPage) targetPage.classList.add('active');
   btn.classList.add('active');
-  if (id === 'overview')  carregarOverview();
-  if (id === 'clientes')  carregarClientes();
-  if (id === 'afiliados') carregarAfiliados();
-  if (id === 'cacambas')  carregarCacambas();
-  if (id === 'pedidos')   carregarPedidos();
-  if (id === 'banco')     carregarDb('clientes');
+  if (id === 'overview')  void carregarOverview();
+  if (id === 'clientes')  void carregarClientes();
+  if (id === 'afiliados') void carregarAfiliados();
+  if (id === 'cacambas')  void carregarCacambas();
+  if (id === 'pedidos')   void carregarPedidos();
+  if (id === 'banco')     void carregarDb('clientes');
   if (id === 'bd2')       BD2.abrir();
 }
 
@@ -72,8 +72,11 @@ function formatData(dataStr) {
   if (!dataStr) return '—';
   try {
     const d = new Date(dataStr);
-    if (isNaN(d.getTime())) return dataStr;
-    return d.toLocaleDateString('pt-BR');
+    if (Number.isNaN(d.getTime())) return dataStr;
+    // Datas do banco vem em UTC: formatar no fuso local jogaria o dia para tras
+    const dia = String(d.getUTCDate()).padStart(2, '0');
+    const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+    return `${dia}/${mes}/${d.getUTCFullYear()}`;
   } catch {
     return dataStr;
   }
@@ -140,7 +143,7 @@ function renderClientes(lista) {
         <td><span class="badge ${c.ativo!==false?'ativo':'inativo'}">${c.ativo!==false?'Ativo':'Inativo'}</span></td>
         <td><div class="actions">
           <button class="btn-ed" onclick="abrirEdicao('cliente','${c.id}')"><i class="fas fa-edit"></i> Editar</button>
-          <button class="btn-del" onclick="confirmarDel('cliente','${c.id}','${(c.nome || 'Cliente').replace(/'/g, "\\'")}')"><i class="fas fa-trash"></i></button>
+          ${c.ativo !== false ? `<button class="btn-del" title="Desativar no banco" onclick="confirmarDesativar('cliente','${c.id}','${(c.nome || 'Cliente').replace(/'/g, "\\'")}')"><i class="fas fa-user-slash"></i> Desativar</button>` : ''}
         </div></td>
       </tr>`).join('')
     : '<tr><td colspan="8" style="text-align:center;color:#bbb;padding:28px;">Nenhum cliente encontrado.</td></tr>';
@@ -175,7 +178,7 @@ function renderAfiliados(lista) {
         <td><span class="badge ${a.ativo!==false?'ativo':'inativo'}">${a.ativo!==false?'Ativo':'Inativo'}</span></td>
         <td><div class="actions">
           <button class="btn-ed" onclick="abrirEdicao('afiliado','${a.id}')"><i class="fas fa-edit"></i> Editar</button>
-          <button class="btn-del" onclick="confirmarDel('afiliado','${a.id}','${(a.empresa || 'Empresa').replace(/'/g, "\\'")}')"><i class="fas fa-trash"></i></button>
+          ${a.ativo !== false ? `<button class="btn-del" title="Desativar no banco" onclick="confirmarDesativar('afiliado','${a.id}','${(a.empresa || 'Empresa').replace(/'/g, "\\'")}')"><i class="fas fa-ban"></i> Desativar</button>` : ''}
         </div></td>
       </tr>`).join('')
     : '<tr><td colspan="9" style="text-align:center;color:#bbb;padding:28px;">Nenhuma empresa encontrada.</td></tr>';
@@ -188,7 +191,7 @@ function filtrarAfiliados() {
   ));
 }
 
-// ── CAÇAMBAS (PostgreSQL Neon) ───────────────────────
+// ── CACAMBAS (Azure SQL) ────────────────────────────
 async function carregarCacambas() {
   const r = await AdminAPI.getCacambas();
   if (!r.sucesso) { toast(r.erro || 'Erro ao carregar caçambas', true); return; }
@@ -264,7 +267,7 @@ async function carregarPedidos(page = _pagePedidos, limit = _limitPedidos, statu
 function alternarOrdemPedidos() {
   _ordemPedidos = (_ordemPedidos === 'asc') ? 'desc' : 'asc';
   _pagePedidos = 1;
-  carregarPedidos(1, _limitPedidos, _statusPedidos, _ordemPedidos);
+  void carregarPedidos(1, _limitPedidos, _statusPedidos, _ordemPedidos);
   toast(`Ordem da numeração: ${_ordemPedidos === 'asc' ? 'Crescente (1, 2, 3...)' : 'Decrescente (35, 34, 33...)'}`);
 }
 
@@ -292,20 +295,20 @@ function renderPaginacaoNumeros() {
 function trocarPagina(delta) {
   const nova = _pagePedidos + delta;
   if (nova >= 1 && nova <= _totalPaginasPedidos) {
-    carregarPedidos(nova, _limitPedidos, _statusPedidos);
+    void carregarPedidos(nova, _limitPedidos, _statusPedidos);
   }
 }
 
 function trocarPaginaAbs(num) {
   if (num >= 1 && num <= _totalPaginasPedidos) {
-    carregarPedidos(num, _limitPedidos, _statusPedidos);
+    void carregarPedidos(num, _limitPedidos, _statusPedidos);
   }
 }
 
 function alterarLimite(novoLimite) {
-  _limitPedidos = parseInt(novoLimite, 10);
+  _limitPedidos = Number.parseInt(novoLimite, 10);
   _pagePedidos = 1;
-  carregarPedidos(1, _limitPedidos, _statusPedidos);
+  void carregarPedidos(1, _limitPedidos, _statusPedidos);
 }
 
 function renderPedidos(lista) {
@@ -339,7 +342,7 @@ function filtrarPedidos() {
     if (st !== _statusPedidos) {
       _statusPedidos = st;
       _pagePedidos = 1;
-      carregarPedidos(1, _limitPedidos, _statusPedidos);
+      void carregarPedidos(1, _limitPedidos, _statusPedidos);
     } else {
       renderPedidos(_pedidos);
     }
@@ -354,14 +357,14 @@ async function carregarDb(aba) {
   _dbData[aba] = dados;
   document.getElementById('dbViewer').textContent = JSON.stringify(dados, null, 2);
   const total = Array.isArray(dados) ? dados.length : Object.keys(dados || {}).length;
-  const fonte = AdminAPI.isApiMode ? 'PostgreSQL Neon' : 'LocalStorage';
+  const fonte = AdminAPI.isApiMode ? 'Azure SQL' : 'LocalStorage';
   document.getElementById('dbTabTitle').textContent = `${total} registro(s) — ${aba} (${fonte})`;
 }
 
 function setDbTab(aba, btn) {
   document.querySelectorAll('.db-tab').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
-  carregarDb(aba);
+  void carregarDb(aba);
 }
 
 // ── MODAL EDIÇÃO ─────────────────────────────────────
@@ -467,7 +470,7 @@ async function salvar() {
     ms.textContent = `✅ ${tipo === 'cliente' ? 'Cliente' : 'Empresa'} atualizado com sucesso!`;
     ms.style.display = 'block';
     toast(`✅ ${tipo === 'cliente' ? 'Cliente' : 'Empresa'} atualizado!`);
-    setTimeout(() => { fecharModal(); if (tipo === 'cliente') carregarClientes(); else carregarAfiliados(); }, 1200);
+    setTimeout(() => { fecharModal(); if (tipo === 'cliente') void carregarClientes(); else void carregarAfiliados(); }, 1200);
   } else {
     toast(r.erro || 'Erro ao salvar.', true);
   }
@@ -479,32 +482,51 @@ document.getElementById('modalEdit').addEventListener('click', e => { if (e.targ
 // ── MODAL DELETE ─────────────────────────────────────
 let _delId = null, _delTipo = null;
 
-function confirmarDel(tipo, id, nome) {
+let _delNome = null;
+
+// Nao existe exclusao de pessoas pelo painel: a regra do banco nao permite
+// apagar cliente ou empresa. O caminho e desativar, pelos procedimentos
+// sp_desativar_cliente e sp_desativar_afiliado.
+function confirmarDesativar(tipo, id, nome) {
   _delId   = id;
   _delTipo = tipo;
-  document.getElementById('delTitulo').textContent = `Excluir ${tipo === 'cliente' ? 'cliente' : 'empresa'}?`;
-  document.getElementById('delMsg').textContent    = `"${nome}" será removido permanentemente do banco de dados. Esta ação não pode ser desfeita.`;
-  document.getElementById('btnConfDel').onclick    = executarDel;
+  _delNome = nome;
+  const ehCliente = tipo === 'cliente';
+  document.getElementById('delTitulo').textContent = `Desativar ${ehCliente ? 'cliente' : 'empresa'}?`;
+  document.getElementById('delMsg').textContent =
+    `"${nome}" ficará inativo e deixará de aparecer para novos pedidos. O histórico é preservado no banco. `
+    + `Se houver pedidos em andamento, o banco recusa a desativação.`;
+  const btn = document.getElementById('btnConfDel');
+  btn.textContent = 'Desativar';
+  btn.disabled = false;
+  btn.onclick = () => void executarDesativar();
   document.getElementById('modalDel').classList.add('open');
 }
 
-async function executarDel() {
-  const r = _delTipo === 'cliente'
-    ? await AdminAPI.deleteCliente(_delId)
-    : await AdminAPI.deleteAfiliado(_delId);
+async function executarDesativar() {
+  const ehCliente = _delTipo === 'cliente';
+  const btn = document.getElementById('btnConfDel');
+  btn.disabled = true;
 
+  const r = ehCliente
+    ? await AdminAPI.desativarCliente(_delId, `Desativado pelo painel admin: ${_delNome || ''}`.trim())
+    : await AdminAPI.desativarAfiliado(_delId);
+
+  btn.disabled = false;
   fecharDel();
+
   if (r.sucesso) {
-    toast(`🗑 ${_delTipo === 'cliente' ? 'Cliente' : 'Empresa'} excluído do banco de dados.`);
-    if (_delTipo === 'cliente') carregarClientes(); else carregarAfiliados();
+    toast(`✔ ${ehCliente ? 'Cliente' : 'Empresa'} desativado no banco (${ehCliente ? 'sp_desativar_cliente' : 'sp_desativar_afiliado'}).`);
+    if (ehCliente) void carregarClientes(); else void carregarAfiliados();
   } else {
-    toast(r.erro || 'Erro ao excluir.', true);
+    const codigo = r.codigo ? ` (erro ${r.codigo} do SQL Server)` : '';
+    toast((r.erro || 'Não foi possível desativar.') + codigo, true);
   }
 }
 
 function fecharDel() { document.getElementById('modalDel').classList.remove('open'); }
 // ── Init ─────────────────────────────────────────────
-(async function init() {
+void (async function init() {
   await atualizarStatusApi();
   await carregarOverview();
 })();

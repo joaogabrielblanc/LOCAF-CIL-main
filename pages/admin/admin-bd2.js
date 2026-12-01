@@ -1,6 +1,6 @@
 // admin-bd2.js — Aba "Relatórios BD2" do painel admin
-// Mostra na tela o que o PostgreSQL faz sozinho: funções, views,
-// stored procedures, triggers e subconsultas (rotas /api/bd2 do backend).
+// Mostra na tela o que o SQL Server faz sozinho: funcoes, views,
+// stored procedures, triggers e subconsultas do Azure SQL (rotas /api/bd2).
 
 const BD2 = (() => {
   const STATUS_SEGUINTE = { 'pendente': 'a-caminho', 'a-caminho': 'entregue', 'entregue': 'concluido' };
@@ -27,7 +27,7 @@ const BD2 = (() => {
     const s = String(v);
     if (/^\d{4}-\d{2}-\d{2}$/.test(s)) { const [a, m, d] = s.split('-'); return `${d}/${m}/${a}`; }
     const dt = new Date(s);
-    return isNaN(dt) ? s : dt.toLocaleString('pt-BR');
+    return Number.isNaN(dt.getTime()) ? s : dt.toLocaleString('pt-BR');
   };
 
   const mes = (v) => {
@@ -48,7 +48,7 @@ const BD2 = (() => {
     return d.toLocaleDateString('sv-SE');
   };
 
-  const carregando = (el) => { $(el).innerHTML = '<div class="bd2-vazio"><i class="fas fa-spinner fa-spin"></i> Consultando o PostgreSQL...</div>'; };
+  const carregando = (el) => { $(el).innerHTML = '<div class="bd2-vazio"><i class="fas fa-spinner fa-spin"></i> Consultando o Azure SQL...</div>'; };
 
   // Monta uma tabela a partir de colunas [{ t: 'Título', v: (linha) => html }]
   function tabela(el, linhas, colunas, vazio = 'Nenhum registro.') {
@@ -72,7 +72,7 @@ const BD2 = (() => {
   }
 
   function avisos(lista) {
-    return (lista || []).map(a => `<div class="bd2-aviso"><i class="fas fa-info-circle"></i> RAISE NOTICE: ${esc(a)}</div>`).join('');
+    return (lista || []).map(a => `<div class="bd2-aviso"><i class="fas fa-info-circle"></i> Aviso do banco: ${esc(a)}</div>`).join('');
   }
 
   async function lista(promessa, el) {
@@ -103,11 +103,11 @@ const BD2 = (() => {
   }
 
   function carregarAba(nome) {
-    if (nome === 'catalogo') buscarCatalogo();
-    if (nome === 'pedidos') { carregarSelects(); carregarPedidos(); }
-    if (nome === 'empresas') carregarEmpresas();
-    if (nome === 'cacambas') carregarCacambas();
-    if (nome === 'subconsultas') carregarSubconsultas();
+    if (nome === 'catalogo') void buscarCatalogo();
+    if (nome === 'pedidos') { void carregarSelects(); void carregarPedidos(); }
+    if (nome === 'empresas') void carregarEmpresas();
+    if (nome === 'cacambas') void carregarCacambas();
+    if (nome === 'subconsultas') void carregarSubconsultas();
   }
 
   // ── Catálogo (funções) ─────────────────────────────────
@@ -154,7 +154,7 @@ const BD2 = (() => {
       ${data(p.data_inicio)} a ${data(p.data_fim || p.data_inicio)} (${esc(p.dias_locacao)} dias) —
       valor calculado pelo banco: <strong>${moeda(p.valor)}</strong></div>${avisos(r.data.avisos)}`;
     toast(`Pedido #${p.id_pedido} criado pela procedure`);
-    carregarPedidos();
+    void carregarPedidos();
   }
 
   async function carregarPedidos() {
@@ -187,7 +187,7 @@ const BD2 = (() => {
     const r = await ApiService.bd2AtualizarStatus(id, novo, obs || null);
     if (!r.ok) return erroApi(r);
     toast((r.data.avisos || [])[0] || `Pedido #${id} atualizado`);
-    carregarPedidos();
+    void carregarPedidos();
   }
 
   async function cancelar(id) {
@@ -196,7 +196,7 @@ const BD2 = (() => {
     const r = await ApiService.bd2CancelarPedido(id, motivo || null);
     if (!r.ok) return erroApi(r);
     toast(`Pedido #${id} cancelado pela procedure`);
-    carregarPedidos();
+    void carregarPedidos();
   }
 
   async function concluirVencidos() {
@@ -205,7 +205,7 @@ const BD2 = (() => {
     if (!r.ok) return erroApi(r);
     abrirModal('Rotina de fechamento', `<p class="bd2-nota">CALL sp_concluir_pedidos_vencidos(0, NULL)</p>
       <div class="bd2-msg ok"><i class="fas fa-check-circle"></i> Pedidos concluídos: <strong>${esc(r.data.concluidos)}</strong></div>${avisos(r.data.avisos)}`);
-    carregarPedidos();
+    void carregarPedidos();
   }
 
   async function historicoPedido(id) {
@@ -276,7 +276,7 @@ const BD2 = (() => {
     const r = await ApiService.bd2ReajustarPrecos(id, Number(String(pct).replace(',', '.')));
     if (!r.ok) return erroApi(r);
     toast(`${r.data.afetadas} caçamba(s) reajustada(s). Histórico gravado pelo trigger.`);
-    carregarEmpresas();
+    void carregarEmpresas();
   }
 
   async function desativar(id, empresa) {
@@ -284,7 +284,7 @@ const BD2 = (() => {
     const r = await ApiService.bd2DesativarAfiliado(id);
     if (!r.ok) return erroApi(r);
     toast(`${empresa} desativada`);
-    carregarEmpresas();
+    void carregarEmpresas();
   }
 
   // ── Caçambas ───────────────────────────────────────────

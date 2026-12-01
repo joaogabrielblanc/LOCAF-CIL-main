@@ -44,14 +44,14 @@
             <h3><i class="fas fa-map-marker-alt" style="color:#2d5a3d;margin-right:8px;"></i>Localizar Caçambas</h3>
             <p>Digite seu CEP para encontrar caçambas disponíveis perto de você.</p>
             <div class="cep-input-row">
-                <input type="text" id="inputCep" placeholder="00000-000" maxlength="9">
+                <input type="text" id="inputCep" placeholder="00000-000" maxlength="9" aria-label="00000-000">
                 <button class="btn-buscar-cep" id="btnBuscarCep" onclick="buscarCep()">
                     <i class="fas fa-search"></i> Buscar
                 </button>
             </div>
             <div id="cepStatus" class="cep-status" style="display:none;"></div>
             <div class="resultados-cep" id="divRes">
-                <h4 id="resTitulo"></h4>
+                <h4 id="resTitulo" aria-label="Resultados da busca por CEP"></h4>
                 <div id="resLista"></div>
                 <div class="msg-cta" id="msgCta">
                     Quer alugar? <a href="pages/cliente/login.html" class="cta-login-link">Entre ou cadastre-se</a> para finalizar seu pedido.
@@ -68,7 +68,7 @@
                     <h1 class="hero-title">Descarte Responsável, Cidade Mais Limpa.</h1>
                     <p class="hero-subtitle">Alugue sua caçamba com rapidez e segurança! Fazemos o descarte correto dos materiais, preservando o meio ambiente.</p>
                     <div class="hero-buttons">
-                        <button class="btn-primary" onclick="document.getElementById('modalCep').classList.add('open')">
+                        <button class="btn-primary" onclick="abrirCep()">
                             <i class="fas fa-map-marker-alt"></i> Buscar por CEP
                         </button>
                         <a href="pages/publica/descarte-correto.html" class="btn-secondary">

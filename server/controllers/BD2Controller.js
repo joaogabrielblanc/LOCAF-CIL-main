@@ -1,50 +1,83 @@
 // server/controllers/BD2Controller.js
-// Endpoints da camada BD2 (funcoes, views, procedures e triggers do PostgreSQL).
+// Endpoints da camada BD2 (funcoes, views, procedures e triggers do Azure SQL).
 // As regras de negocio ficam no banco: quando uma procedure ou trigger faz
-// RAISE EXCEPTION, a mensagem e o codigo (DETAIL 'codigo 500xx') voltam ao cliente.
+// THROW 500xx, a mensagem e o numero do erro voltam para o cliente.
 
 const BD2Repository = require('../repositories/BD2Repository');
 
-// codigo do RAISE EXCEPTION -> status HTTP
+// numero do THROW no SQL Server -> status HTTP
 const STATUS_POR_CODIGO = {
   50001: 404, // cacamba nao existe
   50012: 404, // pedido nao encontrado
   50016: 404, // afiliado nao encontrado
+  50020: 404, // cliente nao existe
+  50002: 400, // data invalida
+  50003: 400, // periodo invalido
+  50004: 409, // cacamba indisponivel
   50005: 409, // conflito de agenda
+  50006: 409, // cliente inativo
+  50007: 409, // afiliado inativo
+  50010: 409, // regra na criacao do pedido
+  50011: 409, // regra na criacao do pedido
   50013: 409, // transicao de status invalida
   50014: 409, // pedido ja fechado
+  50015: 409, // pedido ja cancelado
   50017: 409, // afiliado com pedidos em andamento
-  50019: 409  // pedido nao pode ser apagado
+  50018: 409, // reajuste invalido
+  50019: 409, // pedido nao pode ser apagado
+  50021: 409, // ja desativado
+  50022: 409, // cliente com pedidos em andamento
+  50023: 409, // exclusao de cliente com pedidos
+  50024: 409, // exclusao de cliente bloqueada pelo trigger
+  50025: 409, // exclusao de afiliado com pedidos
+  50026: 409  // exclusao de afiliado bloqueada pelo trigger
+};
+
+// Erros nativos do SQL Server que vale traduzir para o usuario
+const ERROS_DO_SQL_SERVER = {
+  547:  'Operacao viola uma regra da tabela (chave estrangeira ou CHECK).',
+  2627: 'Registro duplicado (chave ja existe).',
+  2601: 'Registro duplicado (indice unico).',
+  515:  'Faltou preencher um campo obrigatorio.',
+  245:  'Formato de dado invalido.',
+  241:  'Data invalida.',
+  8114: 'Tipo de dado invalido para a coluna.'
 };
 
 function responderErroBanco(res, err, contexto) {
-  // RAISE EXCEPTION das procedures/triggers
-  if (err.code === 'P0001') {
-    const codigo = parseInt(String(err.detail || '').replace(/\D/g, ''), 10) || null;
-    return res.status(STATUS_POR_CODIGO[codigo] || 400).json({
+  // O driver mssql devolve o numero do THROW em err.number. Quando o erro
+  // nasce dentro de outro comando, ele aparece em err.precedingErrors.
+  const numeros = [err.number, ...(err.precedingErrors || []).map((e) => e.number)]
+    .filter((n) => typeof n === 'number');
+  const codigoRegra = numeros.find((n) => n >= 50000 && n <= 59999);
+
+  // THROW das procedures e triggers: a mensagem ja vem pronta do banco
+  if (codigoRegra) {
+    const origemErro = (err.precedingErrors || []).find((e) => e.number === codigoRegra) || err;
+    const objeto = origemErro.procName || err.procName || '';
+    let origem = 'banco';
+    if (/^tg_/.test(objeto)) origem = 'trigger';
+    else if (objeto) origem = 'procedure';
+    return res.status(STATUS_POR_CODIGO[codigoRegra] || 409).json({
       sucesso: false,
-      erro: err.message,
-      codigo,
-      origem: err.where && err.where.includes('trigger') ? 'trigger' : 'procedure'
+      erro: origemErro.message || err.message,
+      codigo: codigoRegra,
+      origem,
+      objeto: objeto || undefined
     });
   }
-  // violacoes de constraint e dados invalidos
-  const errosDeEntrada = {
-    '23503': 'Registro relacionado nao existe (chave estrangeira).',
-    '23505': 'Registro duplicado.',
-    '23514': 'Valor viola uma regra da tabela (CHECK).',
-    '22P02': 'Formato de dado invalido.',
-    '22007': 'Data invalida.',
-    '22008': 'Data fora do intervalo.'
-  };
-  if (errosDeEntrada[err.code]) {
+
+  // Erros nativos do SQL Server
+  const nativo = numeros.find((n) => ERROS_DO_SQL_SERVER[n]);
+  if (nativo) {
     return res.status(400).json({
       sucesso: false,
-      erro: errosDeEntrada[err.code],
-      detalhe: err.detail || err.message,
-      constraint: err.constraint
+      erro: ERROS_DO_SQL_SERVER[nativo],
+      detalhe: err.message,
+      codigo: nativo
     });
   }
+
   console.error(`[ERRO BD2 ${contexto}]`, err);
   return res.status(500).json({ sucesso: false, erro: `Erro no banco ao ${contexto}.` });
 }
@@ -66,7 +99,7 @@ function rota(contexto, fn) {
 }
 
 const id = (v) => {
-  const n = parseInt(v, 10);
+  const n = Number.parseInt(v, 10);
   return Number.isInteger(n) && n > 0 ? n : null;
 };
 
@@ -117,7 +150,7 @@ const BD2Controller = {
       idAfiliado: id(req.query.id_afiliado),
       emAtraso, page, limit
     });
-    const total = linhas.length ? parseInt(linhas[0].total_registros, 10) : 0;
+    const total = linhas.length ? Number.parseInt(linhas[0].total_registros, 10) : 0;
     return {
       pagina: page, limite: limit, total, totalPaginas: Math.ceil(total / limit),
       dados: linhas.map(({ total_registros, ...l }) => l)
@@ -170,14 +203,14 @@ const BD2Controller = {
 
   reajustarPrecos: rota('reajustar precos', async (req, res) => {
     const { percentual, tipo } = req.body || {};
-    if (!exigir(res, percentual !== undefined && !isNaN(Number(percentual)), 'Informe o percentual (entre -50 e 50).')) return;
+    if (!exigir(res, percentual !== undefined && !Number.isNaN(Number(percentual)), 'Informe o percentual (entre -50 e 50).')) return;
     return BD2Repository.reajustarPrecos(id(req.params.id), Number(percentual), tipo);
   }),
 
   desativarAfiliado: rota('desativar afiliado', (req) => BD2Repository.desativarAfiliado(id(req.params.id))),
 
   concluirPedidosVencidos: rota('concluir pedidos vencidos', (req) =>
-    BD2Repository.concluirPedidosVencidos(parseInt((req.body || {}).dias_tolerancia, 10) || 0))
+    BD2Repository.concluirPedidosVencidos(Number.parseInt((req.body || {}).dias_tolerancia, 10) || 0))
 };
 
 module.exports = BD2Controller;

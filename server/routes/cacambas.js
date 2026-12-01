@@ -17,7 +17,7 @@ router.get('/', (req, res) => {
 
   let lista;
   if (cidade || cep) {
-    const cepNum = cep ? parseInt(cep.replace(/\D/g, ''), 10) : 0;
+    const cepNum = cep ? Number.parseInt(cep.replace(/\D/g, ''), 10) : 0;
     lista = Cacambas.buscarPorLocalidade(cidade || '', estado || '', cepNum);
   } else {
     lista = Cacambas.findAll({ disponivel: true });
@@ -58,7 +58,7 @@ router.post('/', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErros
   const nova = Cacambas.create({
     afiliadoId: req.usuario.id,
     nome, tipo, capacidade, dimensoes, peso_max,
-    preco: parseFloat(preco),
+    preco: Number.parseFloat(preco),
     descricao: descricao || '',
     imagem: imagem || null,
     disponivel: disponivel !== false
@@ -71,8 +71,48 @@ router.post('/', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErros
 // PUT /api/cacambas/:id
 // Atualiza caçamba (somente o afiliado dono)
 // ─────────────────────────────────────────────────────
-router.put('/:id', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErros, (req, res) => {
-  const cacamba = Cacambas.findById(req.params.id);
+router.put('/:id', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErros, async (req, res) => {
+  const idCacamba = req.params.id;
+
+  // 1. Azure SQL
+  if (/^\d+$/.test(String(idCacamba)) && /^\d+$/.test(String(req.usuario.id))) {
+    try {
+      const pool = require('../database/connection');
+      const dono = await pool.query(
+        'SELECT id_afiliado FROM cacambas WHERE id_cacamba = $1', [idCacamba]
+      );
+      if (dono.rows.length === 0) {
+        return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
+      }
+      if (String(dono.rows[0].id_afiliado) !== String(req.usuario.id)) {
+        return res.status(403).json({ sucesso: false, erro: 'Você não é o dono desta caçamba.' });
+      }
+
+      const b = req.body || {};
+      // O trigger de preco grava em cacambas_preco_historico quando o preco muda
+      await pool.query(
+        `UPDATE cacambas
+            SET nome = $1, tipo = $2, capacidade = $3, dimensoes = $4,
+                peso_max = $5, preco = $6, disponivel = $7
+          WHERE id_cacamba = $8`,
+        [b.nome, b.tipo, b.capacidade || null, b.dimensoes || null,
+         b.peso_max || null, Number.parseFloat(b.preco),
+         (b.disponivel === true || b.disponivel === 'true' || b.disponivel === 1) ? 1 : 0,
+         idCacamba]
+      );
+      const r = await pool.query(
+        `SELECT id_cacamba, id_afiliado, nome, tipo, capacidade, dimensoes,
+                peso_max, preco, disponivel FROM cacambas WHERE id_cacamba = $1`, [idCacamba]
+      );
+      return res.json({ sucesso: true, mensagem: 'Caçamba atualizada no banco.', cacamba: r.rows[0], fonte: 'Azure SQL' });
+    } catch (errDb) {
+      console.warn('[CACAMBA PUT] Erro no banco:', errDb.message);
+      return res.status(500).json({ sucesso: false, erro: 'Erro ao atualizar a caçamba no banco.' });
+    }
+  }
+
+  // 2. Fallback mock
+  const cacamba = Cacambas.findById(idCacamba);
   if (!cacamba) return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
   if (cacamba.afiliadoId !== req.usuario.id) {
     return res.status(403).json({ sucesso: false, erro: 'Você não é o dono desta caçamba.' });
@@ -80,7 +120,7 @@ router.put('/:id', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErr
   const { nome, tipo, capacidade, dimensoes, peso_max, preco, descricao, imagem, disponivel } = req.body;
   const atualizada = Cacambas.update(req.params.id, {
     nome, tipo, capacidade, dimensoes, peso_max,
-    preco: parseFloat(preco), descricao, imagem,
+    preco: Number.parseFloat(preco), descricao, imagem,
     disponivel: Boolean(disponivel)
   });
   res.json({ sucesso: true, mensagem: 'Caçamba atualizada.', cacamba: atualizada });
@@ -90,13 +130,52 @@ router.put('/:id', autenticar, exigirTipo('afiliado'), regras.cacamba, checarErr
 // PATCH /api/cacambas/:id/disponibilidade
 // Ativar / pausar disponibilidade
 // ─────────────────────────────────────────────────────
-router.patch('/:id/disponibilidade', autenticar, exigirTipo('afiliado'), (req, res) => {
-  const cacamba = Cacambas.findById(req.params.id);
+router.patch('/:id/disponibilidade', autenticar, exigirTipo('afiliado'), async (req, res) => {
+  const idCacamba = req.params.id;
+
+  // 1. Azure SQL
+  if (/^\d+$/.test(String(idCacamba)) && /^\d+$/.test(String(req.usuario.id))) {
+    try {
+      const pool = require('../database/connection');
+      const dono = await pool.query(
+        'SELECT id_afiliado, disponivel FROM cacambas WHERE id_cacamba = $1', [idCacamba]
+      );
+      if (dono.rows.length === 0) {
+        return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
+      }
+      if (String(dono.rows[0].id_afiliado) !== String(req.usuario.id)) {
+        return res.status(403).json({ sucesso: false, erro: 'Você não é o dono desta caçamba.' });
+      }
+
+      // Se o corpo trouxer "disponivel", usa esse valor; senao inverte o atual
+      const atual = dono.rows[0].disponivel === true || dono.rows[0].disponivel === 1;
+      const novo  = req.body && req.body.disponivel !== undefined
+        ? (req.body.disponivel === true || req.body.disponivel === 'true' || req.body.disponivel === 1)
+        : !atual;
+
+      await pool.query('UPDATE cacambas SET disponivel = $1 WHERE id_cacamba = $2', [novo ? 1 : 0, idCacamba]);
+      const r = await pool.query(
+        `SELECT id_cacamba, id_afiliado, nome, tipo, capacidade, dimensoes,
+                peso_max, preco, disponivel FROM cacambas WHERE id_cacamba = $1`, [idCacamba]
+      );
+      return res.json({
+        sucesso: true,
+        mensagem: `Caçamba ${novo ? 'ativada' : 'pausada'} no banco.`,
+        cacamba: r.rows[0], fonte: 'Azure SQL'
+      });
+    } catch (errDb) {
+      console.warn('[CACAMBA DISPONIBILIDADE] Erro no banco:', errDb.message);
+      return res.status(500).json({ sucesso: false, erro: 'Erro ao atualizar a caçamba no banco.' });
+    }
+  }
+
+  // 2. Fallback mock
+  const cacamba = Cacambas.findById(idCacamba);
   if (!cacamba) return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
   if (cacamba.afiliadoId !== req.usuario.id) {
     return res.status(403).json({ sucesso: false, erro: 'Acesso negado.' });
   }
-  const atualizada = Cacambas.update(req.params.id, { disponivel: !cacamba.disponivel });
+  const atualizada = Cacambas.update(idCacamba, { disponivel: !cacamba.disponivel });
   res.json({ sucesso: true, mensagem: `Caçamba ${atualizada.disponivel ? 'ativada' : 'pausada'}.`, cacamba: atualizada });
 });
 
@@ -104,13 +183,50 @@ router.patch('/:id/disponibilidade', autenticar, exigirTipo('afiliado'), (req, r
 // DELETE /api/cacambas/:id
 // Remove caçamba (somente o dono)
 // ─────────────────────────────────────────────────────
-router.delete('/:id', autenticar, exigirTipo('afiliado'), (req, res) => {
-  const cacamba = Cacambas.findById(req.params.id);
+router.delete('/:id', autenticar, exigirTipo('afiliado'), async (req, res) => {
+  const idCacamba = req.params.id;
+
+  // 1. Azure SQL
+  if (/^\d+$/.test(String(idCacamba)) && /^\d+$/.test(String(req.usuario.id))) {
+    try {
+      const pool = require('../database/connection');
+      const dono = await pool.query(
+        'SELECT id_afiliado FROM cacambas WHERE id_cacamba = $1', [idCacamba]
+      );
+      if (dono.rows.length === 0) {
+        return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
+      }
+      if (String(dono.rows[0].id_afiliado) !== String(req.usuario.id)) {
+        return res.status(403).json({ sucesso: false, erro: 'Você não é o dono desta caçamba.' });
+      }
+
+      // A FK de pedidos usa NO ACTION: nao deixa apagar caçamba com historico
+      const comPedidos = await pool.query(
+        'SELECT COUNT(*) AS total FROM pedidos WHERE id_cacamba = $1', [idCacamba]
+      );
+      const total = Number.parseInt(comPedidos.rows[0] ? comPedidos.rows[0].total : 0, 10);
+      if (total > 0) {
+        return res.status(409).json({
+          sucesso: false,
+          erro: `Esta caçamba tem ${total} pedido(s) no histórico e não pode ser excluída. Pause a caçamba em vez de removê-la.`
+        });
+      }
+
+      await pool.query('DELETE FROM cacambas WHERE id_cacamba = $1', [idCacamba]);
+      return res.json({ sucesso: true, mensagem: 'Caçamba removida do banco.', fonte: 'Azure SQL' });
+    } catch (errDb) {
+      console.warn('[CACAMBA DELETE] Erro no banco:', errDb.message);
+      return res.status(500).json({ sucesso: false, erro: 'Erro ao remover a caçamba no banco.' });
+    }
+  }
+
+  // 2. Fallback mock
+  const cacamba = Cacambas.findById(idCacamba);
   if (!cacamba) return res.status(404).json({ sucesso: false, erro: 'Caçamba não encontrada.' });
   if (cacamba.afiliadoId !== req.usuario.id) {
     return res.status(403).json({ sucesso: false, erro: 'Acesso negado.' });
   }
-  Cacambas.delete(req.params.id);
+  Cacambas.delete(idCacamba);
   res.json({ sucesso: true, mensagem: 'Caçamba removida.' });
 });
 

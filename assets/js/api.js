@@ -1,6 +1,6 @@
 // assets/js/api.js
 // ─────────────────────────────────────────────────────────────
-// Camada de integração com o Backend Node.js / Express / PostgreSQL
+// Camada de integracao com o Backend Node.js / Express / Azure SQL Server
 // Detecta automaticamente se o front está sendo servido pelo próprio
 // backend (porta 3001) ou por servidor externo/Live Server (ex: 5500).
 // ─────────────────────────────────────────────────────────────
@@ -67,7 +67,7 @@ const ApiService = {
     };
   },
 
-  // ── CONSULTAS COMPLEXAS DO TRABALHO (Neon PostgreSQL) ────
+  // ── CONSULTAS COMPLEXAS DO TRABALHO (Azure SQL Server) ───
 
   /**
    * 1. Consulta Complexa de Pedidos (com 4 JOINs e Paginação)
@@ -224,6 +224,86 @@ const ApiService = {
   },
 
   // ── INSERÇÃO NO BANCO DE DADOS NEON (POSTGRESQL) ─────────
+  // ── Admin: exclusao e desativacao de pessoas no banco ────
+  async atualizarClienteAdmin(id, dados) {
+    const res = await this.request(`/admin/clientes/${id}`, { method: 'PUT', body: JSON.stringify(dados) });
+    return res.data;
+  },
+
+  async atualizarAfiliadoAdmin(id, dados) {
+    const res = await this.request(`/admin/afiliados/${id}`, { method: 'PUT', body: JSON.stringify(dados) });
+    return res.data;
+  },
+
+  async excluirClienteAdmin(id) {
+    const res = await this.request(`/admin/clientes/${id}`, { method: 'DELETE' });
+    return res.data;
+  },
+
+  async excluirAfiliadoAdmin(id) {
+    const res = await this.request(`/admin/afiliados/${id}`, { method: 'DELETE' });
+    return res.data;
+  },
+
+  async desativarClienteAdmin(id, motivo) {
+    const res = await this.request(`/admin/clientes/${id}/desativar`, {
+      method: 'POST',
+      body: JSON.stringify({ motivo: motivo || null })
+    });
+    return res.data;
+  },
+
+  async desativarAfiliadoAdmin(id) {
+    const res = await this.request(`/admin/afiliados/${id}/desativar`, { method: 'POST', body: '{}' });
+    return res.data;
+  },
+
+  // ── Area de cobertura e cacambas do afiliado logado ──────
+  async getCoberturaAfiliado(idAfiliado) {
+    const res = await this.request(`/afiliados/${idAfiliado}/cobertura`);
+    return res.data;
+  },
+
+  async addCoberturaAfiliado(idAfiliado, regiao) {
+    const res = await this.request(`/afiliados/${idAfiliado}/cobertura`, {
+      method: 'POST',
+      body: JSON.stringify(regiao)
+    });
+    return res.data;
+  },
+
+  async delCoberturaAfiliado(idAfiliado, indice) {
+    const res = await this.request(`/afiliados/${idAfiliado}/cobertura/${indice}`, { method: 'DELETE' });
+    return res.data;
+  },
+
+  // Atualiza campos da cacamba (usa PATCH de disponibilidade ou PUT completo)
+  async atualizarCacamba(idCacamba, dados) {
+    const soDisponibilidade = Object.keys(dados || {}).length === 1 && dados.disponivel !== undefined;
+    if (soDisponibilidade) {
+      const res = await this.request(`/cacambas/${idCacamba}/disponibilidade`, {
+        method: 'PATCH',
+        body: JSON.stringify({ disponivel: dados.disponivel })
+      });
+      return res.data;
+    }
+    const res = await this.request(`/cacambas/${idCacamba}`, {
+      method: 'PUT',
+      body: JSON.stringify(dados)
+    });
+    return res.data;
+  },
+
+  async removerCacamba(idCacamba) {
+    const res = await this.request(`/cacambas/${idCacamba}`, { method: 'DELETE' });
+    return res.data;
+  },
+
+  async getCacambasDoAfiliado(idAfiliado) {
+    const res = await this.request(`/afiliados/${idAfiliado}/cacambas`);
+    return res.data;
+  },
+
   async criarCacamba(dados) {
     const res = await this.request('/cacambas/cadastro', {
       method: 'POST',

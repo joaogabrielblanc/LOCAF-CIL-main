@@ -32,7 +32,7 @@ router.get('/estatisticas', ClientController.buscarEstatisticas);
 router.get('/estatisticas/consulta', ClientController.buscarEstatisticas);
 router.get('/consulta-estatisticas', ClientController.buscarEstatisticas);
 
-// 6. Cadastro de Caçambas, Pedidos, Afiliados e Clientes no Banco Neon PostgreSQL
+// 6. Cadastro de Caçambas, Pedidos, Afiliados e Clientes no Banco Azure SQL
 router.post('/cacambas/cadastro', ClientController.criarCacamba);
 router.post('/pedidos/cadastro', ClientController.criarPedido);
 router.post('/afiliados/cadastro', ClientController.criarAfiliado);

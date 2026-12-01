@@ -22,7 +22,143 @@ const TIPO_L = {
 };
 const STATUS_LABEL = {
   pendente: 'Pendente', 'a-caminho': 'A caminho',
-  entregue: 'Entregue', recolhida: 'Recolhida', concluido: 'Concluído'
+  entregue: 'Entregue', recolhida: 'Recolhida', concluido: 'Concluído',
+  cancelado: 'Cancelado'
+};
+
+// ── CAMADA DE DADOS ───────────────────────────────────
+// Le do Azure SQL pela API (/api/bd2 e /api/cacambas). Se a API nao
+// responder, cai para o localStorage para a tela nao ficar vazia.
+const Dados = {
+  fonte: 'API Azure SQL',
+
+  // Os metodos bd2* do ApiService devolvem o envelope { ok, status, data }
+  // enquanto os demais devolvem o corpo direto. Isso normaliza os dois.
+  _corpo(r) {
+    if (r && typeof r === 'object' && 'ok' in r && 'data' in r) return r.data || {};
+    return r || {};
+  },
+
+  // Datas do banco vem como DATE em UTC. Formatar pelo fuso local
+  // jogaria o dia para tras (01/08 virava 31/07), por isso usa UTC.
+  _dataBR(valor) {
+    if (!valor) return '—';
+    const d = new Date(valor);
+    if (Number.isNaN(d.getTime())) return String(valor);
+    const dia = String(d.getUTCDate()).padStart(2, '0');
+    const mes = String(d.getUTCMonth() + 1).padStart(2, '0');
+    return `${dia}/${mes}/${d.getUTCFullYear()}`;
+  },
+
+  _pedidoDaApi(p) {
+    return {
+      id: String(p.id_pedido),
+      status: p.status,
+      data: Dados._dataBR(p.data_inicio),
+      dataFim: p.data_fim ? Dados._dataBR(p.data_fim) : '',
+      valor: Number.parseFloat(p.valor || 0),
+      cacambaNome: p.cacamba || 'Caçamba',
+      tipo: p.tipo_cacamba || 'obra',
+      empresa: p.afiliado || '',
+      endereco: p.endereco || ''
+    };
+  },
+
+  _pedidoLocal(p, cacambaMap) {
+    const c = cacambaMap[p.cacambaId] || {};
+    return {
+      id: String(p.id),
+      status: p.status,
+      data: p.data,
+      dataFim: p.dataFim || '',
+      valor: Number(p.valor || 0),
+      cacambaNome: c.nome || 'Caçamba',
+      tipo: c.tipo || 'obra',
+      empresa: '',
+      endereco: p.endereco || ''
+    };
+  },
+
+  // Pedidos do cliente logado, pela view vw_pedidos_detalhados
+  async pedidos() {
+    if (window.ApiService) {
+      try {
+        const r = Dados._corpo(await ApiService.bd2Pedidos({ id_cliente: sess.id, limit: 100 }));
+        if (r.sucesso && Array.isArray(r.dados)) {
+          this.fonte = 'API Azure SQL';
+          return r.dados.map(Dados._pedidoDaApi);
+        }
+      } catch (e) {
+        console.warn('[API] falha ao buscar pedidos do cliente:', e);
+      }
+    }
+    this.fonte = 'localStorage (API fora do ar)';
+    const cMap = {};
+    DB.getCacambas().forEach(c => (cMap[c.id] = c));
+    return DB.getPedidos({ clienteId: sess.id }).map(p => Dados._pedidoLocal(p, cMap));
+  },
+
+  _cacambaDaApi(c) {
+    return {
+      id: String(c.id_cacamba),
+      nome: c.nome || 'Caçamba',
+      tipo: c.tipo || 'obra',
+      capacidade: c.capacidade || '—',
+      dimensoes: c.dimensoes || '—',
+      peso_max: c.peso_max || '—',
+      preco: Number.parseFloat(c.preco || 0),
+      empresa: c.empresa_afiliado || 'Empresa Parceira',
+      cidade: c.cidade_afiliado || '',
+      estado: c.estado_afiliado || '',
+      descricao: c.descricao || '',
+      imagem: c.imagem || ''
+    };
+  },
+
+  // Catalogo completo de cacambas disponiveis (com detalhes para o card)
+  async catalogo() {
+    if (window.ApiService) {
+      try {
+        const r = await ApiService.getCacambas();
+        if (r && r.sucesso && Array.isArray(r.dados)) {
+          this.fonte = 'API Azure SQL';
+          return r.dados.filter(c => c.disponivel !== false).map(Dados._cacambaDaApi);
+        }
+      } catch (e) {
+        console.warn('[API] falha ao buscar catalogo de cacambas:', e);
+      }
+    }
+    this.fonte = 'localStorage (API fora do ar)';
+    const afiliados = {};
+    DB.getAfiliados().forEach(a => (afiliados[a.id] = a));
+    return DB.getCacambas().map(c => {
+      const af = afiliados[c.afiliadoId] || {};
+      return { ...c, id: String(c.id), empresa: af.empresa || 'Empresa Parceira',
+               cidade: af.cidade || '', estado: af.estado || '',
+               preco: Number(c.preco || 0) };
+    });
+  },
+
+  // Cacambas que atendem o CEP e estao livres no periodo.
+  // Usa fn_afiliado_atende_cep + fn_cacamba_ocupada + fn_calcula_valor_pedido.
+  async disponiveisPorCep(cep, data, dataFim) {
+    const catalogo = await this.catalogo();
+    if (!window.ApiService) return { lista: catalogo, filtradoPorCep: false };
+    try {
+      const r = Dados._corpo(await ApiService.bd2CacambasDisponiveis({ cep, data, data_fim: dataFim }));
+      if (r.sucesso && Array.isArray(r.dados)) {
+        const porId = {};
+        r.dados.forEach(d => (porId[String(d.id_cacamba)] = d));
+        const lista = catalogo
+          .filter(c => porId[c.id])
+          .map(c => ({ ...c, valorEstimado: Number.parseFloat(porId[c.id].valor_estimado || 0) }));
+        return { lista, filtradoPorCep: true };
+      }
+    } catch (e) {
+      console.warn('[API] falha em fn_cacambas_disponiveis:', e);
+    }
+    return { lista: catalogo, filtradoPorCep: false };
+  }
 };
 
 // ── Logout ────────────────────────────────────────────
@@ -38,14 +174,16 @@ function showPage(id, btn) {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('page-' + id).classList.add('active');
   if (btn) btn.classList.add('active');
-  if (id === 'pedidos') renderPedidosFull();
+  if (id === 'pedidos') void renderPedidosFull();
 }
 
 // ── VISÃO GERAL ───────────────────────────────────────
-function renderVisao() {
-  const pedidos = DB.getPedidos({ clienteId: sess.id });
-  const ativos  = pedidos.filter(p => p.status === 'ativo' || p.status === 'a-caminho' || p.status === 'entregue').length;
-  const gasto   = pedidos.reduce((s, p) => s + p.valor, 0);
+async function renderVisao() {
+  const pedidos = await Dados.pedidos();
+  const ativos  = pedidos.filter(p => ['pendente', 'a-caminho', 'entregue'].includes(p.status)).length;
+  const gasto   = pedidos
+    .filter(p => p.status !== 'cancelado')
+    .reduce((s, p) => s + p.valor, 0);
 
   document.getElementById('statsRow').innerHTML = `
     <div class="stat-card">
@@ -62,23 +200,20 @@ function renderVisao() {
     </div>
   `;
 
-  const cacambaMap = {};
-  DB.getCacambas().forEach(c => (cacambaMap[c.id] = c));
   const recentes = [...pedidos].reverse().slice(0, 3);
 
   document.getElementById('pedidosRecentes').innerHTML = recentes.length
-    ? recentes.map(p => pedidoHTML(p, cacambaMap)).join('')
+    ? recentes.map(p => pedidoHTML(p)).join('')
     : `<div class="empty"><i class="fas fa-inbox"></i>Nenhum pedido ainda. Busque caçambas!</div>`;
 }
 
-function pedidoHTML(p, cacambaMap) {
-  const c = cacambaMap[p.cacambaId] || {};
+function pedidoHTML(p) {
   const lbl = STATUS_LABEL[p.status] || p.status;
   return `
     <div class="pedido-item">
-      <div class="pedido-icon"><i class="fas ${ICONS[c.tipo] || 'fa-dumpster'}"></i></div>
+      <div class="pedido-icon"><i class="fas ${ICONS[p.tipo] || 'fa-dumpster'}"></i></div>
       <div class="pedido-info">
-        <h4>${c.nome || 'Caçamba'}</h4>
+        <h4>${p.cacambaNome}${p.empresa ? ' · ' + p.empresa : ''}</h4>
         <span><i class="fas fa-calendar" style="margin-right:4px;"></i>${p.data}${p.dataFim ? ' → ' + p.dataFim : ''}</span>
       </div>
       <div class="pedido-valor">
@@ -89,14 +224,14 @@ function pedidoHTML(p, cacambaMap) {
 }
 
 // ── PEDIDOS FULL ──────────────────────────────────────
-function renderPedidosFull() {
+async function renderPedidosFull() {
+  const alvo = document.getElementById('listaPedidosFull');
+  alvo.innerHTML = `<div class="empty"><i class="fas fa-spinner fa-spin" style="color:var(--green);"></i>Carregando pedidos do banco...</div>`;
   const filtro = document.getElementById('filtroPedido').value;
-  let pedidos  = DB.getPedidos({ clienteId: sess.id });
+  let pedidos  = await Dados.pedidos();
   if (filtro) pedidos = pedidos.filter(p => p.status === filtro);
-  const cacambaMap = {};
-  DB.getCacambas().forEach(c => (cacambaMap[c.id] = c));
-  document.getElementById('listaPedidosFull').innerHTML = pedidos.length
-    ? pedidos.map(p => pedidoHTML(p, cacambaMap)).join('')
+  alvo.innerHTML = pedidos.length
+    ? pedidos.map(p => pedidoHTML(p)).join('')
     : `<div class="empty"><i class="fas fa-filter"></i>Nenhum pedido com esse filtro.</div>`;
 }
 
@@ -117,12 +252,13 @@ function buscarDaVisao() {
   document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
   document.getElementById('page-buscar').classList.add('active');
   document.querySelectorAll('.nav-btn')[2].classList.add('active');
-  buscarCacambas();
+  void buscarCacambas();
 }
 
 // ── BUSCA POR CEP ─────────────────────────────────────
 let todasCacambas = [];
 let tipoAtivo     = '';
+let ultimaBuscaFiltrada = false;
 
 async function buscarCacambas() {
   const cep = document.getElementById('cepBusca').value.replace(/\D/g, '');
@@ -144,7 +280,15 @@ async function buscarCacambas() {
     console.warn('ViaCEP indisponível:', e);
   }
 
-  todasCacambas = DB.buscarCacambasPorLocalidade(cidadeApi, estadoApi, parseInt(cep, 10));
+  // Datas do periodo pedido (hoje + 7 dias como padrao da busca)
+  const hojeIso = new Date().toISOString().split('T')[0];
+  const fimIso  = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+
+  const res = await Dados.disponiveisPorCep(
+    cep.slice(0, 5) + '-' + cep.slice(5, 8), hojeIso, fimIso
+  );
+  todasCacambas = res.lista;
+  ultimaBuscaFiltrada = res.filtradoPorCep;
   tipoAtivo     = '';
   document.querySelectorAll('.filtro-btn').forEach((b, i) => b.classList.toggle('active', i === 0));
   document.getElementById('filtrosTipo').style.display = 'flex';
@@ -153,7 +297,8 @@ async function buscarCacambas() {
   if (cidadeApi) {
     const banner = document.createElement('div');
     banner.style.cssText = 'grid-column:1/-1;background:#f0f9f3;border-radius:10px;padding:12px 16px;font-size:13px;color:var(--green);font-weight:700;margin-bottom:4px;display:flex;align-items:center;gap:8px;';
-    banner.innerHTML = `<i class="fas fa-map-marker-alt"></i> Buscando caçambas em <b>${cidadeApi} — ${estadoApi}</b>`;
+    banner.innerHTML = `<i class="fas fa-map-marker-alt"></i> Caçambas que atendem <b>${cidadeApi} — ${estadoApi}</b>`
+      + (ultimaBuscaFiltrada ? ` <span style="font-weight:400;color:#666;">· filtrado no banco por cobertura de CEP e disponibilidade na data</span>` : '');
     grid.innerHTML = '';
     grid.appendChild(banner);
   } else {
@@ -170,10 +315,8 @@ function filtrarTipo(tipo, btn) {
 }
 
 function renderCacambas() {
-  const lista    = tipoAtivo ? todasCacambas.filter(c => c.tipo === tipoAtivo) : todasCacambas;
-  const afiliados = {};
-  DB.getAfiliados().forEach(a => (afiliados[a.id] = a));
-  const grid = document.getElementById('resultadosGrid');
+  const lista = tipoAtivo ? todasCacambas.filter(c => c.tipo === tipoAtivo) : todasCacambas;
+  const grid  = document.getElementById('resultadosGrid');
 
   // Preservar banner se existir
   const banner = grid.querySelector('div[style]');
@@ -181,7 +324,9 @@ function renderCacambas() {
   if (!lista.length) {
     const msg = document.createElement('div');
     msg.className = 'empty';
-    msg.innerHTML = '<i class="fas fa-search-minus" style="color:#ccc;"></i>Nenhuma caçamba encontrada com esses filtros.';
+    msg.innerHTML = ultimaBuscaFiltrada
+      ? '<i class="fas fa-search-minus" style="color:#ccc;"></i>Nenhuma empresa atende esse CEP com caçamba livre nesse período.'
+      : '<i class="fas fa-search-minus" style="color:#ccc;"></i>Nenhuma caçamba encontrada com esses filtros.';
     if (banner) { grid.innerHTML = ''; grid.appendChild(banner); }
     else grid.innerHTML = '';
     grid.appendChild(msg);
@@ -189,7 +334,6 @@ function renderCacambas() {
   }
 
   const cards = lista.map(c => {
-    const af = afiliados[c.afiliadoId] || {};
     return `
       <div class="cacamba-card">
         <div class="cc-img-area">
@@ -198,7 +342,7 @@ function renderCacambas() {
         </div>
         <div class="cc-body">
           <div class="cc-nome">${c.nome}</div>
-          <div class="cc-empresa"><i class="fas fa-building" style="margin-right:4px;"></i>${af.empresa || 'Empresa Parceira'}${af.cidade ? ' · ' + af.cidade : ''}${af.estado ? ' - ' + af.estado : ''}</div>
+          <div class="cc-empresa"><i class="fas fa-building" style="margin-right:4px;"></i>${c.empresa || 'Empresa Parceira'}${c.cidade ? ' · ' + c.cidade : ''}${c.estado ? ' - ' + c.estado : ''}</div>
           <div class="cc-specs">
             <div class="spec"><div class="k">Capacidade</div><div class="v">${c.capacidade || '—'}</div></div>
             <div class="spec"><div class="k">Dimensões</div><div class="v" style="font-size:11px;">${c.dimensoes || '—'}</div></div>
@@ -208,7 +352,7 @@ function renderCacambas() {
           <div class="cc-desc">${c.descricao || ''}</div>
           <div style="display:flex;align-items:center;justify-content:space-between;">
             <div class="cc-preco">R$ ${c.preco.toLocaleString('pt-BR')}<span>/semana</span></div>
-            <button class="btn-alugar" onclick="abrirPedido('${c.id}')"><i class="fas fa-shopping-cart"></i> Alugar</button>
+            <button class="btn-alugar" onclick="void abrirPedido('${c.id}')"><i class="fas fa-shopping-cart"></i> Alugar</button>
           </div>
         </div>
       </div>`;
@@ -221,8 +365,9 @@ function renderCacambas() {
 // ── MODAL PEDIDO ──────────────────────────────────────
 let cacambaSelecionada = null;
 
-function abrirPedido(id) {
-  cacambaSelecionada = DB.getCacambaById(id);
+async function abrirPedido(id) {
+  cacambaSelecionada = todasCacambas.find(c => String(c.id) === String(id))
+    || (typeof DB !== 'undefined' ? DB.getCacambaById(id) : null);
   if (!cacambaSelecionada) return;
   const c = cacambaSelecionada;
 
@@ -235,9 +380,21 @@ function abrirPedido(id) {
   document.getElementById('dataInicio').value = hoje;
   document.getElementById('dataInicio').min   = hoje;
 
-  const clientes = JSON.parse(localStorage.getItem('lf_clientes') || '[]');
-  const cli = clientes.find(c => c.id === sess.id);
-  document.getElementById('enderecoEntrega').value = cli?.endereco || '';
+  // Endereco cadastrado do cliente, direto do banco
+  let enderecoCadastrado = '';
+  if (window.ApiService) {
+    try {
+      const r = await ApiService.getClientePorId(sess.id);
+      if (r && r.sucesso && r.dado) enderecoCadastrado = r.dado.endereco || '';
+    } catch (e) {
+      console.warn('[API] falha ao buscar endereco do cliente:', e);
+    }
+  }
+  if (!enderecoCadastrado) {
+    const clientes = JSON.parse(localStorage.getItem('lf_clientes') || '[]');
+    enderecoCadastrado = clientes.find(c => c.id === sess.id)?.endereco || '';
+  }
+  document.getElementById('enderecoEntrega').value = enderecoCadastrado;
 
   document.getElementById('successMsg').style.display = 'none';
   document.getElementById('modalPedido').classList.add('open');
@@ -251,7 +408,7 @@ document.getElementById('modalPedido').addEventListener('click', function (e) {
 async function confirmarPedido() {
   const end    = document.getElementById('enderecoEntrega').value.trim();
   const data   = document.getElementById('dataInicio').value;
-  const dias   = parseInt(document.getElementById('periodoAluguel').value);
+  const dias   = Number.parseInt(document.getElementById('periodoAluguel').value);
   if (!end)  { alert('Informe o endereço de entrega.'); return; }
   if (!data) { alert('Selecione uma data de início.'); return; }
 
@@ -261,44 +418,56 @@ async function confirmarPedido() {
   const semanas    = Math.ceil(dias / 7);
   const valor      = cacambaSelecionada.preco * semanas;
 
-  const pedidoDados = {
-    clienteId:    sess.id,
-    clienteEmail: sess.email,
-    clienteNome:  sess.nome,
-    id_cliente:   sess.id,
-    cacambaId:    cacambaSelecionada.id,
-    id_cacamba:   cacambaSelecionada.id,
-    afiliadoId:   cacambaSelecionada.afiliadoId,
-    id_afiliado:  cacambaSelecionada.afiliadoId,
-    status:       'pendente',
-    data,
-    dataFim:      dataFimStr,
-    valor,
-    endereco:     end
-  };
+  const sMsg = document.getElementById('successMsg');
+  const btnConf = document.getElementById('btnConfirmar');
+  if (btnConf) { btnConf.disabled = true; btnConf.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Gravando no banco...'; }
 
-  // 1. Salvar no banco de dados Neon (PostgreSQL)
+  // Grava no Azure SQL pelo procedimento sp_criar_pedido
+  let gravouNoBanco = false;
+  let avisos = [];
+  let erroBanco = null;
+  let idPedido = null;
+
   if (window.ApiService) {
     try {
-      const resApi = await ApiService.criarPedido(pedidoDados);
-      if (resApi && resApi.sucesso) {
-        console.log('[API Neon] Pedido gravado no PostgreSQL:', resApi.dado || resApi.pedido);
+      const resApi = Dados._corpo(await ApiService.bd2CriarPedido({
+        id_cliente:  sess.id,
+        id_cacamba:  cacambaSelecionada.id,
+        data,
+        data_fim:    dataFimStr,
+        endereco:    end
+      }));
+      if (resApi.sucesso) {
+        gravouNoBanco = true;
+        avisos  = Array.isArray(resApi.avisos) ? resApi.avisos : [];
+        idPedido = resApi.dado ? resApi.dado.id_pedido : null;
+      } else if (resApi.erro) {
+        erroBanco = resApi.erro;
       }
     } catch (errApi) {
-      console.warn('[API Neon] Falha ao enviar pedido:', errApi);
+      console.warn('[API] falha ao criar pedido:', errApi);
+      erroBanco = errApi.message;
     }
   }
 
-  // 2. Atualizar estado local
-  pedidoDados._neonSynced = true;
-  DB.criarPedido(pedidoDados);
+  if (btnConf) { btnConf.disabled = false; btnConf.innerHTML = '<i class="fas fa-check"></i> Confirmar Pedido'; }
 
-  const sMsg = document.getElementById('successMsg');
+  if (!gravouNoBanco) {
+    alert('Nao foi possivel gravar o pedido no banco.' + (erroBanco ? '\n\n' + erroBanco : ''));
+    return;
+  }
+
   if (sMsg) {
-    sMsg.innerHTML = '<i class="fas fa-check-circle"></i> Pedido realizado e salvo no banco de dados (Neon)!';
+    const listaAvisos = avisos.length
+      ? '<div style="margin-top:8px;font-weight:400;font-size:13px;color:#8a6d00;">'
+        + avisos.map(a => '<div><i class="fas fa-triangle-exclamation"></i> ' + a + '</div>').join('')
+        + '</div>'
+      : '';
+    sMsg.innerHTML = '<i class="fas fa-check-circle"></i> Pedido ' + (idPedido || '') +
+      ' gravado no Azure SQL por sp_criar_pedido. Valor calculado: R$ ' + valor.toLocaleString('pt-BR') + '.' + listaAvisos;
     sMsg.style.display = 'block';
   }
-  setTimeout(() => { fecharModal(); renderVisao(); }, 1800);
+  setTimeout(() => { fecharModal(); void renderVisao(); }, avisos.length ? 3200 : 1800);
 }
 
 // ── ENTER nos campos de busca ─────────────────────────
@@ -306,4 +475,4 @@ document.getElementById('cepBusca').addEventListener('keydown', e => e.key === '
 document.getElementById('cepVisao').addEventListener('keydown', e => e.key === 'Enter' && buscarDaVisao());
 
 // ── INIT ──────────────────────────────────────────────
-renderVisao();
+void renderVisao();
